@@ -1,0 +1,24 @@
+--- a/drivers/barcelona/ts/ts.c	2026-12-15 17:31:59.041886326 +0000
++++ b/drivers/barcelona/ts/ts.c	2026-12-15 17:31:59.375787021 +0000
+@@ -339,6 +339,21 @@
+ 	case GOTFT_SAMSUNG_LMS430HF12:
+ 	case GOTFT_SHARP_LQ043T3DW01:
+ 	case GOTFT_LG_LB043WQ3:	
++	/* tt-mesh-ui: every other 480x272 panel (the XL IQ Routes ships with the
++	 * AUO A043FW03V1, tfttype 19), else touches were scaled to 320x240 */
++	case GOTFT_SHARP_LQ043T3DW02:
++	case GOTFT_SAMSUNG_LMS430HF19:
++	case GOTFT_AUO_A043FW03V0:
++	case GOTFT_AUO_A043FW03V1:
++	case GOTFT_AUO_A050FW02V2:
++	case GOTFT_SAMSUNG_LMS500HF01:
++	case GOTFT_SAMSUNG_LMS430HF17:
++	case GOTFT_SAMSUNG_LMS430HF11:
++	case GOTFT_SAMSUNG_LMS430HF29:
++	case GOTFT_AUO_A043FW05V1:
++	case GOTFT_AUO_A050FW03V2:
++	case GOTFT_LG_LD050WQ1:
++	case GOTFT_SAMSUNG_LMS500HF05:
+ 		clamp_x = 480-1;
+ 		clamp_y = 272-1;
+ 		break;

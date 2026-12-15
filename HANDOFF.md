@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.0**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.1**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -52,7 +52,8 @@ tt-mesh-ui/
   scripts/fetch.sh    sources épinglées (noyau LeddaZ/opentom-kernel, busybox 1.22.1, LVGL 9.2, libxmp,
                       toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
   patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000) ;
-                      0002 : décompresseur muet (UART0 libre pour MeshCore)
+                      0002 : décompresseur muet (UART0 libre pour MeshCore) ;
+                      0003 : tactile en 480×272 pour tous les écrans 4,3"/5" (XL)
   config/             config noyau (OpenTom no_console), busybox, nœuds /dev
   rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
                       /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
@@ -130,7 +131,9 @@ Décision : pas d'assembleur pour l'instant.
   `tt-mesh-ui/gllib`), depuis ttsystem.orig (celui d'un ONE convient) puis `/mnt/sdcard/bin` et
   `/mnt/sdcard/9510` (firmwares modifiés). `--ttbl-sec0` prend la section gzip où qu'elle soit
   (le ttsystem du XL met le noyau en premier). Erreurs du démon dans /tmp/gl.err.
-- Courant de charge : RPROG 2260 Ω si modelid 35. Étude : /mnt/project-files/etudes/one-xl.md.
+- Courant de charge : RPROG 2260 Ω si modelid 35.
+- 0.7.1 : patch noyau 0003, le pilote tactile ne connaissait pas l'écran AUO A043FW03V1 (et d'autres
+  480×272) et ramenait les appuis à 320×240 : calibration fausse en plein écran sur le XL. Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 
