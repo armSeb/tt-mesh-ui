@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.1**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.2**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -133,7 +133,9 @@ Décision : pas d'assembleur pour l'instant.
   (le ttsystem du XL met le noyau en premier). Erreurs du démon dans /tmp/gl.err.
 - Courant de charge : RPROG 2260 Ω si modelid 35.
 - 0.7.1 : patch noyau 0003, le pilote tactile ne connaissait pas l'écran AUO A043FW03V1 (et d'autres
-  480×272) et ramenait les appuis à 320×240 : calibration fausse en plein écran sur le XL. Étude : /mnt/project-files/etudes/one-xl.md.
+  480×272) et ramenait les appuis à 320×240 : calibration fausse en plein écran sur le XL.
+- 0.7.2 : rétroéclairage du XL par /sys/class/backlight/s3c (brightness 0-100, power 0/4) : sur
+  Livorno le PWM est sur le timer 1, inversé, avec table ; /dev/pwm pilote le timer 0 (sans effet). Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 

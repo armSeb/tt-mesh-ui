@@ -67,16 +67,52 @@ static int charge_current(void)
     return ma > 600 ? -1 : ma;                 /* > max programmed current: not PROG */
 }
 
+/*
+ * Backlight. ONE (CORK): legacy /dev/pwm driver, PWM on timer 0. XL IQ Routes
+ * (Livorno, modelid 35): PWM on timer 1, inverted, with a brightness table,
+ * which only the backlight class driver knows: /sys/class/backlight/s3c
+ * (brightness 0-100; power 0 = on, 4 = off). /dev/pwm there drives the wrong
+ * timer, hence "the brightness slider does nothing".
+ */
+#define BL_SYS "/sys/class/backlight/s3c/"
+static int bl_sysfs = -1;
+
+static int bl_use_sysfs(void)
+{
+    if(bl_sysfs < 0) {
+        char id[8] = "";
+        tt_read_file("/proc/barcelona/modelid", id, sizeof(id));
+        bl_sysfs = atoi(id) == 35 && tt_file_exists(BL_SYS "brightness");
+    }
+    return bl_sysfs;
+}
+
+static int bl_write(const char *attr, int v)
+{
+    char path[64], b[12];
+    snprintf(path, sizeof(path), BL_SYS "%s", attr);
+    int n = snprintf(b, sizeof(b), "%d\n", v);
+    int fd = tt_open(path, TT_O_WRONLY);
+    if(fd < 0) return -1;
+    long w = tt_write(fd, b, n);
+    tt_close(fd);
+    return w == n ? 0 : -1;
+}
+
 int hw_backlight_set(int pct)
 {
     if(pct < 5) pct = 5;
     if(pct > 100) pct = 100;
-    if(pwm_fd < 0) return -1;
-    return tt_ioctl(pwm_fd, IOW_BACKLIGHT_UPDATE, pct);
+    return hw_backlight_raw(pct);
 }
 
 int hw_backlight_raw(int level)
 {
+    if(bl_use_sysfs()) {
+        if(level <= 0) return bl_write("power", 4);          /* FB_BLANK_POWERDOWN */
+        bl_write("power", 0);                                /* FB_BLANK_UNBLANK */
+        return bl_write("brightness", level);
+    }
     if(pwm_fd < 0) return -1;
     return tt_ioctl(pwm_fd, IOW_BACKLIGHT_UPDATE, level);
 }
