@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.6**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.6.7**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -51,7 +51,8 @@ tt-mesh-ui/
   VERSION             numéro affiché dans À propos (compilé dans app_settings.o)
   scripts/fetch.sh    sources épinglées (noyau LeddaZ/opentom-kernel, busybox 1.22.1, LVGL 9.2, libxmp,
                       toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
-  patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000)
+  patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000) ;
+                      0002 : décompresseur muet (UART0 libre pour MeshCore)
   config/             config noyau (OpenTom no_console), busybox, nœuds /dev
   rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
                       /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
@@ -113,6 +114,7 @@ Décision : pas d'assembleur pour l'instant.
 
 ## 0.6.6
 
+- 0.6.7 : décompresseur du noyau rendu muet (patch 0002), plus rien au boot sur UART0.
 - UART0 (`/dev/ttySAC0`, TX = TP17) réservé par Seb à l'interface **MeshCore** (compagnon série) :
   rien ne doit y écrire. Le journal série de la 0.6.5 a été retiré ; journal de démarrage dans
   `/tmp/rc.log` (version, cmdline, réseau USB, SD, GPS). `/etc/version` écrit au build.

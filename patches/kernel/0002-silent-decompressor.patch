@@ -1,0 +1,19 @@
+--- a/include/asm-arm/arch-s3c2410/uncompress.h	2026-12-15 15:13:27.877734950 +0000
++++ b/include/asm-arm/arch-s3c2410/uncompress.h	2026-12-15 15:13:27.930890374 +0000
+@@ -120,12 +120,13 @@
+ 	uart_wr(S3C2410_UTXH, ch);
+ }
+ 
++/* tt-mesh-ui: UART0 (TP17) is kept for a MeshCore companion, so the
++ * decompressor stays silent ("Uncompressing Linux... done") */
+ static void
+ putstr(const char *ptr)
+ {
+-	for (; *ptr != '\0'; ptr++) {
+-		putc(*ptr);
+-	}
++	(void)putc;
++	(void)ptr;
+ }
+ 
+ /* CONFIG_S3C2410_BOOT_WATCHDOG
