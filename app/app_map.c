@@ -1,41 +1,51 @@
 /*
  * app_map.c - "Carte": vector map (TTMAP files made by tools/mkmap) with the GPS
- * position. Tiles are drawn by map/ttmap.c into a small cache (16 x 256x256
- * RGB565), one tile per timer tick so that the UI keeps responding; the view
- * itself only blits cached tiles.
+ * position. Tiles are drawn by map/ttmap.c in a separate process (map_proc.c)
+ * into a shared cache of 32 tiles (256x256 RGB565), one at a time, nearest to
+ * the centre first; the view itself only blits cached tiles, so the map keeps
+ * following the finger while tiles come in. Until a tile is ready, it is shown
+ * as a preview cut from the previous zoom (enlarged, or reduced from the four
+ * tiles below it).
  */
 #include "ui_common.h"
 #include "gps.h"
 #include "hw.h"
 #include "power.h"
 #include "tt_sys.h"
+#include "map_proc.h"
 #include "map/ttmap.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 
-#define NCACHE   16
+#define NCACHE   MAPR_SLOTS
 #define VIEW_W   SCR_W
 #define VIEW_H   CONTENT_H
 #define PLACEHOLDER lv_color_hex(0xE8E6E1)
+#define PLACEHOLDER_565 0xE73C                  /* same colour, RGB565 */
+#define PREVIEW_UP 4                            /* look for a preview up to 4 zooms above */
 
 typedef struct {
-    int z; int32_t x, y;
+    int z; int32_t x, y;                        /* z < 0: free */
     uint32_t used;
-    uint16_t *px;
+    uint8_t preview;                            /* scaled from another zoom, still to render */
+    uint8_t pending;                            /* being rendered by the map process */
     lv_image_dsc_t dsc;
 } ctile_t;
 
 static ctile_t cache[NCACHE];
 static uint32_t use_ctr;
-static ttmap_t *map;
+static int have_map, inflight;
 static ttmap_info_t info;
 static char map_path[200];
 static int z = 15;
 static int32_t cx, cy;                    /* view centre, world pixels at zoom z */
 static int follow = 1, have_view;
 static lv_obj_t *m_view, *m_zoom, *m_msg, *m_follow, *m_scale, *m_bench;
+
+/* benchmark (gauge button): re-render the visible tiles, one by one */
+static struct { int n, done; int32_t x[8], y[8]; int bz; uint32_t total, worst, edges; } bench;
 
 /* --------------------------------------------------------------- map file */
 
@@ -68,13 +78,15 @@ static int find_in(const char *dir)
 
 static void open_map(void)
 {
-    if(map) return;
+    if(have_map) return;
     if(!find_in(APP_DIR "/maps") && !find_in("/mnt/sdcard")) return;
-    map = ttmap_open(map_path);
-    if(!map) return;
-    ttmap_info(map, &info);
+    ttmap_t *m = ttmap_open(map_path);  /* only for its info: the map process renders */
+    if(!m) return;
+    ttmap_info(m, &info);
+    ttmap_close(m);
     for(int i = 0; i < NCACHE; i++) {
-        if(!cache[i].px) cache[i].px = malloc(TM_TILE * TM_TILE * 2);
+        uint16_t *px = mapr_pixels(i);
+        if(!px) return;
         cache[i].z = -1;
         lv_image_dsc_t *d = &cache[i].dsc;
         memset(d, 0, sizeof(*d));
@@ -83,8 +95,9 @@ static void open_map(void)
         d->header.w = TM_TILE; d->header.h = TM_TILE;
         d->header.stride = TM_TILE * 2;
         d->data_size = TM_TILE * TM_TILE * 2;
-        d->data = (const uint8_t *)cache[i].px;
+        d->data = (const uint8_t *)px;
     }
+    have_map = 1;
 }
 
 /* ------------------------------------------------------------------ view */
@@ -101,14 +114,14 @@ static int32_t zshift(int32_t v, int from, int to)   /* world px between zooms *
 
 static int gps_on_map(void)
 {
-    if(!gps.valid || !map) return 0;
+    if(!gps.valid || !have_map) return 0;
     int32_t x, y; gps_px(info.zmax, &x, &y);
     return x >= info.bx0 && x <= info.bx1 && y >= info.by0 && y <= info.by1;
 }
 
 static void default_view(void)
 {
-    if(have_view || !map) return;
+    if(have_view || !have_map) return;
     if(gps_on_map()) { z = info.zmax - 1; gps_px(z, &cx, &cy); }
     else {
         z = info.zmax - 3;
@@ -119,11 +132,121 @@ static void default_view(void)
     have_view = 1;
 }
 
+/* tile to show: rendered or preview (not one being rendered into) */
 static ctile_t *find_tile(int zz, int32_t x, int32_t y)
 {
+    ctile_t *p = 0;
+    for(int i = 0; i < NCACHE; i++) {
+        ctile_t *c = &cache[i];
+        if(c->z != zz || c->x != x || c->y != y || c->pending) continue;
+        if(!c->preview) return c;
+        p = c;
+    }
+    return p;
+}
+
+static ctile_t *find_real(int zz, int32_t x, int32_t y)
+{
+    ctile_t *c = find_tile(zz, x, y);
+    return c && !c->preview ? c : 0;
+}
+
+static int is_pending(int zz, int32_t x, int32_t y)
+{
     for(int i = 0; i < NCACHE; i++)
-        if(cache[i].z == zz && cache[i].x == x && cache[i].y == y) return &cache[i];
+        if(cache[i].pending && cache[i].z == zz && cache[i].x == x && cache[i].y == y) return 1;
     return 0;
+}
+
+typedef struct { int32_t x0, y0, x1, y1; } trange_t;
+
+static trange_t visible_tiles(int grow)
+{
+    int32_t ox = cx - VIEW_W / 2, oy = cy - VIEW_H / 2;
+    trange_t r = { (ox >> 8) - grow, (oy >> 8) - grow,
+                   ((ox + VIEW_W - 1) >> 8) + grow, ((oy + VIEW_H - 1) >> 8) + grow };
+    return r;
+}
+
+static int on_screen(const ctile_t *c)
+{
+    trange_t v = visible_tiles(0);
+    return c->z == z && c->x >= v.x0 && c->x <= v.x1 && c->y >= v.y0 && c->y <= v.y1;
+}
+
+/* least recently used slot that is neither on screen nor being rendered */
+static ctile_t *free_slot(void)
+{
+    ctile_t *slot = 0;
+    for(int i = 0; i < NCACHE; i++) {
+        ctile_t *c = &cache[i];
+        if(c->pending || (c->z >= 0 && on_screen(c))) continue;
+        if(c->z < 0) return c;
+        if(!slot || c->used < slot->used) slot = c;
+    }
+    return slot;
+}
+
+static uint16_t *slot_px(const ctile_t *c) { return (uint16_t *)c->dsc.data; }
+
+/* preview of a missing tile: enlarged from a tile 1..4 zooms above, or reduced
+ * from the four tiles of the zoom below (what was on screen before a zoom) */
+static int make_preview(int32_t tx, int32_t ty)
+{
+    const ctile_t *src = 0; int k = 0;
+    for(k = 1; k <= PREVIEW_UP && k <= z && !src; k++) src = find_real(z - k, tx >> k, ty >> k);
+    k--;
+    if(!src && z > 0) { k = 1; src = find_tile(z - 1, tx >> 1, ty >> 1); }   /* quick zooms: preview of a preview */
+    const ctile_t *kid[4] = { 0 };
+    int nkid = 0;
+    if(!src)
+        for(int i = 0; i < 4; i++)
+            if((kid[i] = find_tile(z + 1, 2 * tx + (i & 1), 2 * ty + (i >> 1)))) nkid++;
+    if(!src && !nkid) return 0;
+    ctile_t *d = free_slot();
+    if(!d) return 0;
+    uint16_t *o = slot_px(d);
+    if(src) {
+        int n = TM_TILE >> k, m = (1 << k) - 1;
+        const uint16_t *s = slot_px(src) + (ty & m) * n * TM_TILE + (tx & m) * n;
+        for(int y = 0; y < TM_TILE; y++) {
+            const uint16_t *sr = s + (y >> k) * TM_TILE;
+            uint16_t *orow = o + y * TM_TILE;
+            for(int x = 0; x < TM_TILE; x++) orow[x] = sr[x >> k];
+        }
+    } else {
+        for(int i = 0; i < 4; i++) {
+            uint16_t *q = o + (i >> 1) * 128 * TM_TILE + (i & 1) * 128;
+            if(!kid[i]) {
+                for(int y = 0; y < 128; y++)
+                    for(int x = 0; x < 128; x++) q[y * TM_TILE + x] = PLACEHOLDER_565;
+                continue;
+            }
+            const uint16_t *s = slot_px(kid[i]);
+            for(int y = 0; y < 128; y++) {
+                const uint16_t *a = s + 2 * y * TM_TILE, *b = a + TM_TILE;
+                for(int x = 0; x < 128; x++) {   /* mean of 2x2 pixels, per 565 channel */
+                    uint32_t p0 = a[2 * x], p1 = a[2 * x + 1], p2 = b[2 * x], p3 = b[2 * x + 1];
+                    uint32_t rb = (p0 & 0xF81F) + (p1 & 0xF81F) + (p2 & 0xF81F) + (p3 & 0xF81F);
+                    uint32_t g = (p0 & 0x07E0) + (p1 & 0x07E0) + (p2 & 0x07E0) + (p3 & 0x07E0);
+                    q[y * TM_TILE + x] = ((rb >> 2) & 0xF81F) | ((g >> 2) & 0x07E0);
+                }
+            }
+        }
+    }
+    d->z = z; d->x = tx; d->y = ty; d->preview = 1; d->pending = 0; d->used = ++use_ctr;
+    return 1;
+}
+
+static void make_previews(void)
+{
+    if(!have_map) return;
+    trange_t v = visible_tiles(0);
+    int made = 0;
+    for(int32_t ty = v.y0; ty <= v.y1; ty++)
+        for(int32_t tx = v.x0; tx <= v.x1; tx++)
+            if(tx >= 0 && ty >= 0 && !find_tile(z, tx, ty)) made |= make_preview(tx, ty);
+    if(made) lv_obj_invalidate(m_view);
 }
 
 static void view_draw(lv_event_t *e)
@@ -132,7 +255,7 @@ static void view_draw(lv_event_t *e)
     lv_area_t a; lv_obj_get_coords(m_view, &a);
     lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r);
     r.bg_color = PLACEHOLDER;
-    if(!map) { lv_draw_rect(layer, &r, &a); return; }
+    if(!have_map) { lv_draw_rect(layer, &r, &a); return; }
     int32_t ox = cx - VIEW_W / 2, oy = cy - VIEW_H / 2;
     for(int32_t ty = oy >> 8; ty <= (oy + VIEW_H - 1) >> 8; ty++)
         for(int32_t tx = ox >> 8; tx <= (ox + VIEW_W - 1) >> 8; tx++) {
@@ -172,39 +295,76 @@ static void view_draw(lv_event_t *e)
     }
 }
 
-/* render one missing visible tile (nearest to the centre first), then the ring around */
+static void bench_done(void)
+{
+    int n = bench.n;
+    lv_label_set_text_fmt(m_bench, "z%d : %d tuiles en %u ms\nmoyenne %u ms, pire %u ms\n%u arêtes",
+                          bench.bz, n, (unsigned)bench.total, (unsigned)(n ? bench.total / n : 0),
+                          (unsigned)bench.worst, (unsigned)bench.edges);
+    lv_obj_remove_flag(m_bench, LV_OBJ_FLAG_HIDDEN);
+    bench.n = bench.done = 0;
+}
+
+static void tile_done(const mapr_result_t *r)
+{
+    inflight = 0;
+    ctile_t *c = &cache[r->slot];
+    c->pending = 0;
+    if(r->err == -2) { c->z = -1; return; }       /* no map in the process */
+    c->z = r->z; c->x = r->x; c->y = r->y; c->preview = 0; c->used = ++use_ctr;
+    for(int i = 0; i < NCACHE; i++) {              /* its preview is no longer needed */
+        ctile_t *p = &cache[i];
+        if(p != c && p->z == r->z && p->x == r->x && p->y == r->y) p->z = -1;
+    }
+    if(bench.n && r->z == bench.bz) {
+        bench.total += r->ms; bench.edges += r->st.edges;
+        if(r->ms > bench.worst) bench.worst = r->ms;
+        if(++bench.done == bench.n) bench_done();
+    }
+    if(r->z == z) lv_obj_invalidate(m_view);
+}
+
+static void tile_send(ctile_t *slot, int zz, int32_t x, int32_t y)
+{
+    slot->pending = 1;
+    slot->z = zz; slot->x = x; slot->y = y; slot->preview = 0; slot->used = ++use_ctr;
+    if(mapr_request(map_path, slot - cache, zz, x, y) == 0) inflight = 1;
+    else slot->pending = 0, slot->z = -1;
+}
+
+/* every 20 ms: collect a finished tile, make previews, ask for the next tile:
+ * visible ones nearest to the centre first, then the ring around the view */
 static void render_step(lv_timer_t *t)
 {
     (void)t;
-    if(!map || pm_screen_off() || !ui_app_visible(&app_map)) return;
-    int32_t ox = cx - VIEW_W / 2, oy = cy - VIEW_H / 2;
+    mapr_result_t r;
+    if(inflight && mapr_poll(&r)) tile_done(&r);
+    if(!have_map || pm_screen_off() || !ui_app_visible(&app_map)) return;
+    make_previews();
+    if(inflight) return;
+    if(bench.n && bench.done < bench.n) {          /* re-render in place: same pixels */
+        if(bench.bz != z) { bench.n = bench.done = 0; return; }
+        int i = bench.done;
+        ctile_t *c = find_real(z, bench.x[i], bench.y[i]);
+        if(c) {                                    /* on screen: never picked by free_slot() */
+            if(mapr_request(map_path, c - cache, z, bench.x[i], bench.y[i]) == 0) inflight = 1;
+        } else if((c = free_slot())) tile_send(c, z, bench.x[i], bench.y[i]);
+        return;
+    }
     int32_t best_x = 0, best_y = 0, best_d = 1 << 30;
     for(int ring = 0; ring < 2 && best_d == 1 << 30; ring++) {
-        int32_t x0 = (ox >> 8) - ring, x1 = ((ox + VIEW_W - 1) >> 8) + ring;
-        int32_t y0 = (oy >> 8) - ring, y1 = ((oy + VIEW_H - 1) >> 8) + ring;
-        for(int32_t ty = y0; ty <= y1; ty++)
-            for(int32_t tx = x0; tx <= x1; tx++) {
-                if(tx < 0 || ty < 0 || find_tile(z, tx, ty)) continue;
+        trange_t v = visible_tiles(ring);
+        for(int32_t ty = v.y0; ty <= v.y1; ty++)
+            for(int32_t tx = v.x0; tx <= v.x1; tx++) {
+                if(tx < 0 || ty < 0 || find_real(z, tx, ty) || is_pending(z, tx, ty)) continue;
                 int32_t dx = tx * TM_TILE + 128 - cx, dy = ty * TM_TILE + 128 - cy;
                 int32_t d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
                 if(d < best_d) { best_d = d; best_x = tx; best_y = ty; }
             }
     }
     if(best_d == 1 << 30) return;
-    /* least recently used slot that is not on screen */
-    ctile_t *slot = 0;
-    for(int i = 0; i < NCACHE; i++) {
-        ctile_t *c = &cache[i];
-        int vis = c->z == z && c->x >= (ox >> 8) && c->x <= ((ox + VIEW_W - 1) >> 8) &&
-                  c->y >= (oy >> 8) && c->y <= ((oy + VIEW_H - 1) >> 8);
-        if(vis) continue;
-        if(!slot || c->z < 0 || (slot->z >= 0 && c->used < slot->used)) slot = c;
-        if(c->z < 0) break;
-    }
-    if(!slot || !slot->px) return;
-    ttmap_render(map, z, best_x, best_y, slot->px, TM_TILE, 0, 0);
-    slot->z = z; slot->x = best_x; slot->y = best_y; slot->used = ++use_ctr;
-    lv_obj_invalidate(m_view);
+    ctile_t *slot = free_slot();
+    if(slot) tile_send(slot, z, best_x, best_y);
 }
 
 static void update_labels(void)
@@ -212,7 +372,7 @@ static void update_labels(void)
     lv_label_set_text_fmt(m_zoom, "z%d", z);
     /* scale bar text: a round distance about 70 px long */
     double lat = gps.valid ? gps.lat_e6 * 1e-6 : 0;
-    if(!gps.valid && map) {
+    if(!gps.valid && have_map) {
         double n = M_PI - 2.0 * M_PI * (double)(info.by0 / 2 + info.by1 / 2) / (256.0 * (1 << info.zmax));
         lat = atan(sinh(n)) * 180.0 / M_PI;
     }
@@ -237,35 +397,24 @@ static void set_zoom(int nz)
     cx = zshift(cx, z, nz); cy = zshift(cy, z, nz);
     z = nz;
     update_labels();
+    make_previews();
     lv_obj_invalidate(m_view);
 }
 
-/* benchmark: redraw every tile of the current view and show the times */
+/* benchmark: re-render every tile of the current view, in the map process,
+ * and show the render times (measured there) */
 static void bench_cb(lv_event_t *e)
 {
     (void)e;
-    if(!map) return;
-    int32_t ox = cx - VIEW_W / 2, oy = cy - VIEW_H / 2;
-    uint32_t total = 0, worst = 0, edges = 0; int n = 0;
-    for(int32_t ty = oy >> 8; ty <= (oy + VIEW_H - 1) >> 8; ty++)
-        for(int32_t tx = ox >> 8; tx <= (ox + VIEW_W - 1) >> 8; tx++) {
-            ctile_t *c = find_tile(z, tx, ty);
-            if(!c) {                                     /* take the least recently used slot */
-                c = &cache[0];
-                for(int i = 1; i < NCACHE; i++) if(cache[i].used < c->used) c = &cache[i];
-            }
-            ttmap_stats_t st;
-            uint32_t t0 = tt_ms();
-            ttmap_render(map, z, tx, ty, c->px, TM_TILE, 0, &st);
-            uint32_t dt = tt_ms() - t0;
-            c->z = z; c->x = tx; c->y = ty; c->used = ++use_ctr;
-            total += dt; n++; edges += st.edges;
-            if(dt > worst) worst = dt;
-        }
-    lv_label_set_text_fmt(m_bench, "z%d : %d tuiles en %u ms\nmoyenne %u ms, pire %u ms\n%u arêtes",
-                          z, n, (unsigned)total, (unsigned)(n ? total / n : 0), (unsigned)worst, (unsigned)edges);
+    if(!have_map || bench.n) return;
+    trange_t v = visible_tiles(0);
+    memset(&bench, 0, sizeof(bench));
+    bench.bz = z;
+    for(int32_t ty = v.y0; ty <= v.y1; ty++)
+        for(int32_t tx = v.x0; tx <= v.x1; tx++)
+            if(tx >= 0 && ty >= 0 && bench.n < 8) { bench.x[bench.n] = tx; bench.y[bench.n] = ty; bench.n++; }
+    lv_label_set_text(m_bench, "mesure…");
     lv_obj_remove_flag(m_bench, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_invalidate(m_view);
 }
 
 static void bench_hide(lv_event_t *e) { (void)e; lv_obj_add_flag(m_bench, LV_OBJ_FLAG_HIDDEN); }
@@ -363,7 +512,7 @@ static void map_build(lv_obj_t *p)
 static void map_show(void)
 {
     open_map();
-    if(!map) {
+    if(!have_map) {
         lv_label_set_text(m_msg, LV_SYMBOL_WARNING "  Aucune carte\n\nCopiez un fichier .ttm (fait avec "
                                  "tools/mkmap) dans tt-mesh-ui/maps ou à la racine de la carte SD.");
         lv_obj_remove_flag(m_msg, LV_OBJ_FLAG_HIDDEN);
@@ -377,7 +526,7 @@ static void map_show(void)
 
 static void map_tick(void)
 {
-    if(!map) { map_show(); return; }
+    if(!have_map) { map_show(); return; }
     if(follow && gps_on_map()) {
         int32_t x, y; gps_px(z, &x, &y);
         if(x != cx || y != cy) { cx = x; cy = y; }

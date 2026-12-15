@@ -34,6 +34,8 @@
 #define NR_kill           37
 #define NR_rename         38
 #define NR_mkdir          39
+#define NR_pipe           42
+#define NR_signal         48
 #define NR_brk            45
 #define NR_ioctl          54
 #define NR_umount2        52
@@ -92,6 +94,9 @@
 
 #define TT_CLOCK_MONOTONIC 1
 #define TT_SIGKILL 9
+#define TT_SIGPIPE 13
+#define TT_SIG_IGN 1
+#define TT_WNOHANG 1
 
 struct tt_timespec { long tv_sec; long tv_nsec; };
 struct tt_timeval  { long tv_sec; long tv_usec; };
@@ -125,6 +130,8 @@ static inline long tt_write(int fd, const void *b, size_t n)   { return TT_SYSCA
 static inline long tt_lseek(int fd, long off, int wh)          { return TT_SYSCALL3(NR_lseek, fd, off, wh); }
 static inline int  tt_ioctl(int fd, unsigned long req, long a) { return TT_SYSCALL3(NR_ioctl, fd, req, a); }
 static inline int  tt_fork(void)                               { return TT_SYSCALL0(NR_fork); }
+static inline int  tt_pipe(int fd[2])                         { return TT_SYSCALL1(NR_pipe, fd); }
+static inline long tt_signal(int sig, long handler)            { return TT_SYSCALL2(NR_signal, sig, handler); }
 static inline int  tt_kill(int pid, int sig)                   { return TT_SYSCALL2(NR_kill, pid, sig); }
 static inline int  tt_getpid(void)                             { return TT_SYSCALL0(NR_getpid); }
 static inline int  tt_wait4(int pid, int *st, int opt)         { return TT_SYSCALL4(NR_wait4, pid, st, opt, 0); }

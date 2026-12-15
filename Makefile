@@ -68,10 +68,11 @@ $(MKTT): tools/mkttimage.c tools/md5.c tools/blowfish.c
 	$(CC) -O2 -w -o $@ $^
 
 # ------------------------------------------------------------------- rootfs
-$(BUILD)/initramfs.cpio.gz: $(ZIMAGE) $(BUSYBOX) $(TTUI) config/devices.list $(wildcard rootfs/etc/*)
+$(BUILD)/initramfs.cpio.gz: $(ZIMAGE) $(BUSYBOX) $(TTUI) VERSION config/devices.list $(wildcard rootfs/etc/*)
 	rm -rf $(ROOTFS) && mkdir -p $(ROOTFS)/lib $(ROOTFS)/bin $(ROOTFS)/usr/sbin
 	PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- CONFIG_PREFIX=$(abspath $(ROOTFS)) install >/dev/null
 	cp -a rootfs/. $(ROOTFS)/
+	echo $(VERSION) > $(ROOTFS)/etc/version
 	ln -sf etc/rc $(ROOTFS)/init
 	for l in $(LIBS); do cp -L $(SYSROOT)/lib/$$l $(ROOTFS)/lib/$$l; done
 	PATH=$(XPATH) arm-linux-strip --strip-unneeded $(ROOTFS)/lib/*.so* 2>/dev/null || true

@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "hw.h"
 #include "power.h"
+#include "map_proc.h"
 #include "map/ttmap.h"
 #include <string.h>
 #include <stdlib.h>
@@ -186,6 +187,18 @@ static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 }
 
 
+/* no usable /dev/fb (screen unplugged, driver error): keep running headless in
+ * a memory framebuffer, so that GPS, music, settings and the USB network
+ * (telnet, for debugging) still work */
+static int fb_init_headless(void)
+{
+    static uint16_t mem[320 * 240];
+    fb_w = 320; fb_h = 240; fb_bpp = 16; fb_stride = 640; fb_bgr = 0;
+    fb_mem = (uint8_t *)mem;
+    tt_puts("tt-mesh-ui: no framebuffer, running headless\n");
+    return 0;
+}
+
 static int fb_init_sim(const char *path)
 {
     int fd = tt_open(path, TT_O_RDWR);
@@ -297,9 +310,11 @@ int main(int argc, char **argv)
         if(argc > 4) audio_sim(argv[4]);
         if(argc > 5) sim_vis = argv[5][0] - '0';
         extern int hw_sim_sd; hw_sim_sd = tt_file_exists("/mnt/sdcard");
+        mapr_start();
     } else {
-        audio_start();                       /* fork early: small child */
-        if(fb_init() < 0) return 1;
+        audio_start();                       /* fork early: small children */
+        mapr_start();
+        if(fb_init() < 0) fb_init_headless();
         ts_init();
     }
 

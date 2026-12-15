@@ -48,6 +48,7 @@ typedef struct {
 struct ttmap {
     mfile_t f;
     int zmin, zmax, sea_bg;
+    int gzmax;                      /* last zoom with geometry; above: label-only tiles */
     uint32_t ntiles, nglyphs;
     int32_t box[4];
     uint32_t (*ztab)[2];
@@ -55,6 +56,7 @@ struct ttmap {
     glyph_t *glyphs;
     uint8_t *gdata; uint32_t gbase;
     uint8_t *blob; uint32_t blob_cap;
+    uint8_t *lblob; uint32_t lblob_cap;    /* label-only tile */
 };
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -68,6 +70,7 @@ ttmap_t *ttmap_open(const char *path)
     ttmap_t *m = calloc(1, sizeof(*m));
     m->f = f;
     m->zmin = h[8]; m->zmax = h[9]; m->sea_bg = h[10] & 1;
+    m->gzmax = h[11] && h[11] < m->zmax ? h[11] : m->zmax;
     m->ntiles = rd32(h + 12);
     uint32_t index_off = rd32(h + 16), glyph_off = rd32(h + 20);
     m->nglyphs = rd32(h + 24);
@@ -91,7 +94,7 @@ void ttmap_close(ttmap_t *m)
 {
     if(!m) return;
     mf_close(m->f);
-    free(m->ztab); free(m->index); free(m->glyphs); free(m->gdata); free(m->blob);
+    free(m->ztab); free(m->index); free(m->glyphs); free(m->gdata); free(m->blob); free(m->lblob);
     free(m);
 }
 
@@ -549,7 +552,7 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
     R_px = dst; R_stride = stride;
     stat_edges = 0;
     if(st) memset(st, 0, sizeof(*st));
-    int dz = z > m->zmax ? z - m->zmax : 0;
+    int dz = z > m->gzmax ? z - m->gzmax : 0;
     if(dz > 6) dz = 6;
     sc_shift = dz;
     sc_ox = (tx & ((1 << dz) - 1)) * TM_TILE * 16;
@@ -583,6 +586,29 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
         lp += 8 + rd32(lp + 4);
     }
     const uint8_t *labels = lp;
+    /* labels: from the tile itself, or from a label-only tile above the geometry zooms */
+    int lshift = dz;
+    int32_t lox = sc_ox, loy = sc_oy;
+    if(dz && z - dz < m->zmax) {
+        int lz = z < m->zmax ? z : m->zmax, ldz = z - lz;
+        if(ldz > 6) ldz = 6, lz = z - 6;
+        const tindex_t *lt = find_tile(m, lz, (uint32_t)tx >> ldz, (uint32_t)ty >> ldz);
+        nruns = 0;
+        if(lt) {
+            if(lt->len > m->lblob_cap) { free(m->lblob); m->lblob_cap = lt->len + 1024; m->lblob = malloc(m->lblob_cap); }
+            if(m->lblob && !mf_read(m->f, lt->off, m->lblob, lt->len)) {
+                const uint8_t *q = m->lblob;
+                int nl2 = q[0] | q[1] << 8;
+                nruns = q[2] | q[3] << 8;
+                q += 4;
+                for(int i = 0; i < nl2; i++) q += 8 + rd32(q + 4);
+                labels = q;
+                lshift = ldz;
+                lox = (tx & ((1 << ldz) - 1)) * TM_TILE * 16;
+                loy = (ty & ((1 << ldz) - 1)) * TM_TILE * 16;
+            }
+        }
+    }
     rs_reset();
     /* 1. areas, in class order */
     for(int i = 0; i < nl; i++) {
@@ -638,14 +664,14 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
             q += 6;
             /* above zmax the label moves with the map but keeps its own size */
             int32_t mx = 0, my = 0;
-            if(sc_shift && ng) {
+            if(lshift && ng) {
                 for(int g = 0; g < ng; g++) { mx += (int16_t)(q[7 * g + 2] | q[7 * g + 3] << 8); my += (int16_t)(q[7 * g + 4] | q[7 * g + 5] << 8); }
                 mx /= ng; my /= ng;
             }
             for(int g = 0; g < ng; g++, q += 7) {
                 int gid = q[0] | q[1] << 8;
                 int32_t x = (int16_t)(q[2] | q[3] << 8), y = (int16_t)(q[4] | q[5] << 8);
-                x = (mx << sc_shift) + (x - mx) - sc_ox; y = (my << sc_shift) + (y - my) - sc_oy;
+                x = (mx << lshift) + (x - mx) - lox; y = (my << lshift) + (y - my) - loy;
                 if(x < -40 * 16 || y < -40 * 16 || x > (TM_TILE + 40) * 16 || y > (TM_TILE + 40) * 16) continue;
                 draw_glyph(m, gid, x, y, q[6], pass ? color : halo, !pass);
                 if(st && pass) st->glyphs++;

@@ -10,7 +10,7 @@ All the heavy work happens here, once, so that the TomTom only reads and draws:
   * labels (places, street names following the road) placed and de-collided here,
     stored per tile as positioned glyphs; the glyph bitmaps (with halo) are in the file
 
-    mkmap.py region.osm.pbf out.ttm [--zmin 9] [--zmax 17]
+    mkmap.py region.osm.pbf out.ttm [--zmin 9] [--zmax 17] [--light]
     mkmap.py --header app/map/ttmap_classes.h
 """
 import sys, os, math, struct, argparse, time, collections
@@ -69,7 +69,7 @@ PLACES = {   # place -> (priority, font, min zoom)
     "neighbourhood": (8, 1, 15), "locality": (9, 1, 15),
 }
 STREET_MINZ = {"PRIMARY": 14, "TRUNK": 14, "MOTORWAY": 14, "SECONDARY": 14, "TERTIARY": 15,
-               "MINOR": 16, "PEDESTRIAN": 16, "SERVICE": 17}
+               "MINOR": 15, "PEDESTRIAN": 16, "SERVICE": 16}
 
 
 def read_pbf(path):
@@ -382,18 +382,23 @@ def encode_tile(items, labels, ox, oy):
 CLS_KIND = {c[0]: c[2] for c in CLASSES}
 CLS_MINZ = {c[0]: c[3] for c in CLASSES}
 CLS_MINAREA = {c[0]: c[4] for c in CLASSES}
+# --light: country-sized maps (no buildings, larger minimum areas, z16 max)
+DROP = set()
+AREA_MUL = 1.0
+AREA_SIMPLIFY = 0.35          # px; land use outlines can be coarser than roads
 
 
 def build_zoom(d, z, box, runs, tiles):
     s = 2.0 ** (z - ZB)
-    sel = np.array([CLS_MINZ[c] <= z for c in d.cls])
+    sel = np.array([CLS_MINZ[c] <= z and c not in DROP for c in d.cls])
     geoms = np.array(d.geoms, dtype=object)[sel]
     cls = np.array(d.cls)[sel]
     geoms = shapely.transform(geoms, lambda a: a * s)
-    geoms = shapely.simplify(geoms, 0.35, preserve_topology=True)
     kinds = np.array([CLS_KIND[c] for c in cls])
+    tol = np.where(kinds == AREA, AREA_SIMPLIFY, 0.35)
+    geoms = shapely.simplify(geoms, tol, preserve_topology=True)
     area = shapely.area(geoms)
-    minarea = np.array([CLS_MINAREA[c] for c in cls])
+    minarea = np.array([CLS_MINAREA[c] * AREA_MUL for c in cls])
     keep = (kinds == LINE) | (area >= minarea)
     lines = kinds == LINE
     keep &= ~(lines & (shapely.length(geoms) < 1.0))
@@ -448,7 +453,22 @@ def build_zoom(d, z, box, runs, tiles):
     log("z%-2d %6d features  %5d label runs  %6d tiles" % (z, len(geoms), len(runs), len(tiles) - n0))
 
 
-def write_file(path, zmin, zmax, tiles, gl, box):
+def build_labels_only(z, runs, tiles):
+    """zoom above the geometry: tiles that only hold labels (the renderer scales the geometry up)"""
+    lab_by_tile = collections.defaultdict(list)
+    for r in runs:
+        xs = [g[1] for g in r[3]]; ys = [g[2] for g in r[3]]
+        m = 24
+        for tx in range(int((min(xs) - m) // 256), int((max(xs) + m) // 256) + 1):
+            for ty in range(int((min(ys) - m) // 256), int((max(ys) + m) // 256) + 1):
+                lab_by_tile[(tx, ty)].append(r)
+    for (tx, ty), rs in lab_by_tile.items():
+        if tx >= 0 and ty >= 0:
+            tiles.append((z, tx, ty, encode_tile({}, rs, tx * 256, ty * 256)))
+    log("z%-2d labels only    %5d label runs  %6d tiles" % (z, len(runs), len(lab_by_tile)))
+
+
+def write_file(path, zmin, zmax, tiles, gl, box, gzmax=0):
     tiles.sort(key=lambda t: (t[0], t[2], t[1]))
     hdr_size = 64
     zt = []
@@ -472,6 +492,7 @@ def write_file(path, zmin, zmax, tiles, gl, box):
     s = 2.0 ** (zmax - ZB)
     box = HDR_BOX or box
     flags = 1 if SEA_BG else 0               # bit 0: outside the data, draw sea
+    flags |= (gzmax if gzmax < zmax else 0) << 8   # high byte: last zoom with geometry (0: zmax)
     hdr = MAGIC + struct.pack("<BBHIIIIiiii", zmin, zmax, flags, len(tiles), index_off, glyph_off, len(gl.list),
                               int(box[0] * s), int(box[1] * s), int(box[2] * s), int(box[3] * s))
     hdr += b"\0" * (hdr_size - len(hdr))
@@ -496,9 +517,24 @@ def main():
     ap.add_argument("out", nargs="?")
     ap.add_argument("--zmin", type=int, default=9)
     ap.add_argument("--zmax", type=int, default=17)
+    ap.add_argument("--light", action="store_true",
+                    help="smaller map for large regions: no buildings, small areas dropped, geometry up "
+                         "to z16 only (drawn scaled above, with the street names of each zoom); "
+                         "paths and tracks are kept")
+    ap.add_argument("--gzmax", type=int, default=None, help="last zoom with geometry (default zmax, 16 with --light)")
+    ap.add_argument("--area-mul", type=float, default=None, help="minimum area factor (default 1, 4 with --light)")
+    ap.add_argument("--area-simplify", type=float, default=None,
+                    help="simplification of areas, px (default 0.35, 1.0 with --light)")
     ap.add_argument("--lvgl", default=os.path.join(os.path.dirname(__file__), "../../src/lvgl"))
     ap.add_argument("--header")
     a = ap.parse_args()
+    global AREA_MUL, AREA_SIMPLIFY
+    if a.gzmax is None:
+        a.gzmax = min(16, a.zmax) if a.light else a.zmax
+    if a.light:
+        DROP.add(ID["BUILDING"])
+    AREA_MUL = a.area_mul if a.area_mul is not None else (4.0 if a.light else 1.0)
+    AREA_SIMPLIFY = a.area_simplify if a.area_simplify is not None else (1.0 if a.light else 0.35)
     if a.header:
         gen_header(a.header)
         return
@@ -508,8 +544,11 @@ def main():
     tiles = []
     for z in range(a.zmin, a.zmax + 1):
         runs = place_labels(d, gl, z)
-        build_zoom(d, z, box, runs, tiles)
-    write_file(a.out, a.zmin, a.zmax, tiles, gl, box)
+        if z <= a.gzmax:
+            build_zoom(d, z, box, runs, tiles)
+        else:
+            build_labels_only(z, runs, tiles)
+    write_file(a.out, a.zmin, a.zmax, tiles, gl, box, a.gzmax)
 
 
 if __name__ == "__main__":

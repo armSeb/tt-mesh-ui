@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.1**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.6.8**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -8,7 +8,7 @@ conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar
 Firmware libre pour **TomTom ONE 2nd Edition (4N00.005, carte « CORK »)** : un `ttsystem` complet
 (noyau + busybox + interface LVGL) compilé **entièrement depuis les sources**, sans aucun binaire
 TomTom distribué. Interface système façon montre/smartphone, cartes vectorielles OSM, et à terme un
-compagnon **MeshCore** (LoRa). Dépôt GitHub créé par Seb : `tt-mesh-ui` (pas encore poussé).
+compagnon **MeshCore** (LoRa). Dépôt GitHub : `armSeb/tt-mesh-ui`.
 
 Contraintes fixées par Seb :
 - **Aucun blob d'origine** dans ce qui est distribué. Seule exception tolérée : `gltt` (moteur GPS
@@ -31,6 +31,11 @@ Contraintes fixées par Seb :
 - SD et mémoire interne partagent le lecteur : SD insérée = prioritaire au démarrage, interne invisible.
 - Noyau 2.6.13, **ABI OABI** : appels système `swi 0x900000+NR`.
 - Bouton On/Off : `/dev/hwstatus` ; notre patch noyau ajoute l'état temps réel (appui court/long).
+- **TP17 = TX de l'UART0 (`/dev/ttySAC0`)**, identifié par Seb le 15/12, réservé au compagnon MeshCore.
+  RX pas encore trouvé.
+- **J3** (non peuplé, 8 broches) : 1 = 3,3 V, 8 = GND, 2-7 inconnues (JTAG probable : 6 signaux ;
+  ou UART). À tester : continuité avec TP17, tension au repos, activité au boot.
+  UART0 sert aussi au TMC du dock (mini-USB) ; le bootloader y écrit peut-être.
 - Broches utiles (LoRa SPI envisagé) : GPG2 = FACTORY_TEST_POINT = **EINT10** (réveil possible),
   GPH2/GPH3 = UART0 dock (TXD/RXD, via la mini-USB pour le TMC), GPG6/GPG7/GPG3 = SPI écran
   (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
@@ -46,7 +51,8 @@ tt-mesh-ui/
   VERSION             numéro affiché dans À propos (compilé dans app_settings.o)
   scripts/fetch.sh    sources épinglées (noyau LeddaZ/opentom-kernel, busybox 1.22.1, LVGL 9.2, libxmp,
                       toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
-  patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000)
+  patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000) ;
+                      0002 : décompresseur muet (UART0 libre pour MeshCore)
   config/             config noyau (OpenTom no_console), busybox, nœuds /dev
   rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
                       /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
@@ -56,6 +62,7 @@ tt-mesh-ui/
     ui.c              shell : barre d'état, bureau (horloge), grille d'apps, pile de vues, réglages
                       rapides, menu Alimentation
     app_gps.c (GPS + Satellites), app_map.c (Carte), app_music.c, app_energy.c, app_settings.c
+    map_proc.c        processus de rendu des tuiles (fork au démarrage, cache 32 tuiles en mémoire partagée)
     hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
     map/ttmap.c       moteur de rendu vectoriel (entiers, AA), partagé avec le PC
     fonts/            générées par tools/mkfonts.sh (Montserrat + DejaVu + FontAwesome + Noto Emoji)
@@ -80,8 +87,7 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
 - Appui court / long sur On/Off (patch noyau).
 - Montage SD avec l'option `utf8`.
 - Courant de charge lu sur l'ADC (voie 6 supposée être PROG sur CORK).
-- **App Carte 0.6.1** : déplacement au doigt, zoom, suivi GPS, bouton ⏱ (mesure).
-- **Temps de rendu réel** : bouton ⏱ dans Carte, ou `tt-mesh-ui --map-bench fichier.ttm 16 lon lat`.
+- **App Carte 0.6.2** : rendu dans le processus séparé (fluidité pendant le rendu), aperçus de zoom.
 
 ## Cartes vectorielles
 
@@ -96,15 +102,57 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
   union par classe ; traits = quads + disques (jointures/bouts), pointillés ; glyphes tournés en
   bilinéaire ; zooms > zmax dessinés depuis zmax. Rendu ARM identique au bit près au rendu PC.
 - Test : Mayotte (`mayotte-261214.osm.pbf`, 11 Mo) → 19 Mo, 41 000 tuiles z9-17, 40 s.
+- `mkmap.py --light` (pays entiers ; mémoire interne de 1 Go si le slot SD est retiré pour le module
+  MeshCore) : géométrie jusqu'au z16 (`--gzmax`), z17 = tuiles d'étiquettes seules (noms de rues
+  du z17 sur la géométrie z16 agrandie ; octet haut des flags de l'en-tête = gzmax, lu depuis la
+  0.6.8 : une ancienne version afficherait un z17 vide), sans bâtiments, surfaces mini ×4, contours
+  de surfaces simplifiés à 1 px (routes à 0,35), chemins gardés. Mayotte 19,3 → 6,4 Mo.
+- Noms de rues : MINOR dès z15, SERVICE dès z16 (0.6.8). Les z16-17 font 3/4
+  d'une carte complète ; les forêts dominent ensuite (37 %). Estimation France complète ≈ 8 Go.
   Émulation ARM : ~19 ms/tuile en moyenne au z16 (non représentatif du vrai ARM9).
 - Pièges corrigés : ne jamais vider le tampon d'arêtes au milieu d'une forme ; garder les arêtes à
   droite de la tuile (elles ferment les segments) ; les disques doivent être fermés (n divise 256).
 
+## Mesures réelles (0.6.1, Mayotte, ⏱ sur 4 tuiles)
+
+z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ; z12 : 70 ms moy.,
+132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
+Décision : pas d'assembleur pour l'instant.
+
+## 0.6.6
+
+- 0.6.7 : décompresseur du noyau rendu muet (patch 0002), UART0 silencieux au boot (validé par Seb).
+- UART0 (`/dev/ttySAC0`, TX = TP17) réservé par Seb à l'interface **MeshCore** (compagnon série) :
+  rien ne doit y écrire. Le journal série de la 0.6.5 a été retiré ; journal de démarrage dans
+  `/tmp/rc.log` (version, cmdline, réseau USB, SD, GPS). `/etc/version` écrit au build.
+
+## Débogage sans écran 0.6.4
+
+- `/etc/rc` démarre le réseau USB (g_ether, udhcpd, telnetd) **avant** l'UI, sauf `usb_net=0` dans
+  `/mnt/flash/tt-mesh-ui.cfg` ; l'UI ne le relance pas si `/sys/class/net/usb0` existe.
+- stderr de l'UI dans `/tmp/tt-mesh-ui.log` (tourne à 200 Ko), redémarrages dans `/tmp/tt-mesh-ui.restarts`.
+- Sans `/dev/fb` utilisable, l'UI tourne sans écran (framebuffer en mémoire) au lieu de quitter.
+
+## Réglages 0.6.3
+
+- Réseau USB (Ethernet + telnet) actif par défaut, clé `usb_net=` (l'ancienne `usb_debug=0` est ignorée).
+- Sauvegarde : si ngffs refuse le rename du .tmp, écriture directe ; l'ancien `ttui.cfg` est supprimé
+  dès qu'une sauvegarde réussit (il pouvait être relu à la place) ; nouvel essai si l'écriture échoue.
+
+## Carte 0.6.2
+
+- `map_proc.c` : un processus de rendu forké au démarrage (nice 5, sous l'UI ; l'audio est à -10).
+  Cache de 32 tuiles (4 Mo) en mmap partagé anonyme ; requête dans le bloc partagé + 1 octet dans un
+  pipe pour réveiller ; l'UI interroge à chaque pas (20 ms). Si fork/mmap échoue ou si le processus
+  meurt : rendu sur place comme avant. SIGPIPE ignoré. Tué avant ttn et le redémarrage (umount).
+- Aperçus : tuile manquante = tuile 1 à 4 zooms au-dessus agrandie (plus proche voisin), ou les 4
+  tuiles du zoom inférieur réduites (moyenne 2×2). Remplacées dès que la vraie tuile arrive.
+- ⏱ mesure maintenant dans le processus de rendu (temps réel de rendu, hors UI).
+
 ## Prochaines étapes (ordre proposé)
 
-1. Récupérer les temps réels (⏱) → optimiser : rendu dans un processus séparé (comme l'audio),
-   cache de tuiles plus grand, aperçu du zoom précédent agrandi pendant le rendu, boucle de
-   remplissage en assembleur ARMv5TE si elle domine, alléger les bâtiments au z15.
+1. Valider la 0.6.2 sur l'appareil. Si le z14 reste gênant : alléger les bâtiments au z14-15
+   (mkmap, simple), l'assembleur seulement si un profil montre que le remplissage domine.
 2. App Carte : choix de la carte, thème nuit, rotation cap en haut, traces GPX, POI.
 3. Plus tard : moteur Navit (routage/recherche) derrière une interface LVGL (Navit = GPLv2 → tout
    le projet en GPLv2 ; licence du dépôt encore à choisir par Seb).
