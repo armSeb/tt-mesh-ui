@@ -32,7 +32,10 @@ Contraintes fixées par Seb :
 - Noyau 2.6.13, **ABI OABI** : appels système `swi 0x900000+NR`.
 - Bouton On/Off : `/dev/hwstatus` ; notre patch noyau ajoute l'état temps réel (appui court/long).
 - **TP17 = TX de l'UART0 (`/dev/ttySAC0`)**, identifié par Seb le 15/12, réservé au compagnon MeshCore.
-  RX pas encore trouvé. UART0 sert aussi au TMC du dock (mini-USB) ; le bootloader y écrit peut-être.
+  RX pas encore trouvé.
+- **J3** (non peuplé, 8 broches) : 1 = 3,3 V, 8 = GND, 2-7 inconnues (JTAG probable : 6 signaux ;
+  ou UART). À tester : continuité avec TP17, tension au repos, activité au boot.
+  UART0 sert aussi au TMC du dock (mini-USB) ; le bootloader y écrit peut-être.
 - Broches utiles (LoRa SPI envisagé) : GPG2 = FACTORY_TEST_POINT = **EINT10** (réveil possible),
   GPH2/GPH3 = UART0 dock (TXD/RXD, via la mini-USB pour le TMC), GPG6/GPG7/GPG3 = SPI écran
   (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
