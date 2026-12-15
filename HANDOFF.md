@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.5**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.6.6**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -31,7 +31,8 @@ Contraintes fixées par Seb :
 - SD et mémoire interne partagent le lecteur : SD insérée = prioritaire au démarrage, interne invisible.
 - Noyau 2.6.13, **ABI OABI** : appels système `swi 0x900000+NR`.
 - Bouton On/Off : `/dev/hwstatus` ; notre patch noyau ajoute l'état temps réel (appui court/long).
-- **TP17 = TX de l'UART0 (`/dev/ttySAC0`)**, identifié par Seb le 15/12. RX pas encore trouvé.
+- **TP17 = TX de l'UART0 (`/dev/ttySAC0`)**, identifié par Seb le 15/12, réservé au compagnon MeshCore.
+  RX pas encore trouvé. UART0 sert aussi au TMC du dock (mini-USB) ; le bootloader y écrit peut-être.
 - Broches utiles (LoRa SPI envisagé) : GPG2 = FACTORY_TEST_POINT = **EINT10** (réveil possible),
   GPH2/GPH3 = UART0 dock (TXD/RXD, via la mini-USB pour le TMC), GPG6/GPG7/GPG3 = SPI écran
   (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
@@ -107,12 +108,11 @@ z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ;
 132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
 Décision : pas d'assembleur pour l'instant.
 
-## Journal série 0.6.5
+## 0.6.6
 
-- `/etc/rc` écrit sur `/dev/ttySAC0` (TP17, 115200 8N1) : version, cmdline du noyau, réseau USB,
-  montage SD, GPS, et tout le stderr de l'UI (tee vers `/tmp/tt-mesh-ui.log`). busybox : `tee` activé.
-- Console noyau sur ttySAC0 pas encore activée (`CONFIG_SERIAL_S3C2410_CONSOLE` off ; il faut
-  savoir si le bootloader passe `console=` : voir la cmdline affichée sur le port série).
+- UART0 (`/dev/ttySAC0`, TX = TP17) réservé par Seb à l'interface **MeshCore** (compagnon série) :
+  rien ne doit y écrire. Le journal série de la 0.6.5 a été retiré ; journal de démarrage dans
+  `/tmp/rc.log` (version, cmdline, réseau USB, SD, GPS). `/etc/version` écrit au build.
 
 ## Débogage sans écran 0.6.4
 

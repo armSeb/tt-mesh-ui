@@ -14,10 +14,8 @@ mount -n -t devpts none /dev/pts
 mount -n -t ngffs mtd0 /mnt/flash          # touchscreen calibration + settings
 hwclock -s -u 2>/dev/null                  # system clock from the RTC (UTC), the GPS refines it
 
-# serial debug log, TX only: UART0 = /dev/ttySAC0, TP17 on the CORK board, 115200 8N1
-SER=/dev/null
-stty -F /dev/ttySAC0 115200 cs8 -cstopb -parenb raw -echo 2>/dev/null && SER=/dev/ttySAC0
-say() { echo "rc: $*" > $SER 2>/dev/null; }
+# boot log in /tmp/rc.log (UART0 = /dev/ttySAC0, TP17, is kept free for a MeshCore companion)
+say() { echo "`date +%T` $*" >> /tmp/rc.log; }
 say "tt-mesh-ui `cat /etc/version 2>/dev/null`, kernel `uname -r`, cmdline: `cat /proc/cmdline`"
 
 # USB network (Ethernet gadget + DHCP + telnet, TomTom at 192.168.2.10), on unless
@@ -191,7 +189,7 @@ mount_storage() {
 while true; do
   [ "`wc -c < /tmp/tt-mesh-ui.log 2>/dev/null || echo 0`" -lt 200000 ] || mv /tmp/tt-mesh-ui.log /tmp/tt-mesh-ui.log.1
   say "starting the UI"
-  /bin/tt-mesh-ui 2>&1 >/dev/null | tee -a /tmp/tt-mesh-ui.log > $SER 2>/dev/null
+  /bin/tt-mesh-ui >/dev/null 2>>/tmp/tt-mesh-ui.log
   echo "`date` UI stopped" >> /tmp/tt-mesh-ui.restarts
   say "UI stopped, restart"
   sleep 1
