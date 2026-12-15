@@ -30,7 +30,7 @@
 #define CFG_OLD_SD    "/mnt/sdcard/opentom/ttui.cfg"
 
 /* tz 2 = Europe/Paris, see tz.c */
-settings_t settings = { 70, 70, 0, "/mnt/sdcard", 60, 10, 1, 0, 2, 1 };
+settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1 };
 static int pwm_fd = -1, bat_fd = -1, adc_fd = -1;
 static unsigned long bat_ioctl = IOR_BATTERY_STATUS_8;
 
@@ -125,7 +125,8 @@ static int parse_cfg(const char *path)
         char *e = strchr(p, '\n'); if(e) *e = 0;
         if(!strncmp(p, "backlight=", 10)) settings.backlight = atoi(p + 10);
         else if(!strncmp(p, "volume=", 7)) settings.volume = atoi(p + 7);
-        else if(!strncmp(p, "usb_debug=", 10)) settings.usb_debug = atoi(p + 10);
+        /* "usb_net" since 0.6.3, on by default; the older "usb_debug" (off) is ignored */
+        else if(!strncmp(p, "usb_net=", 8)) settings.usb_debug = atoi(p + 8);
         else if(!strncmp(p, "screen_timeout=", 15)) settings.screen_timeout = atoi(p + 15);
         else if(!strncmp(p, "deep_sleep=", 11)) settings.deep_sleep = atoi(p + 11);
         else if(!strncmp(p, "gps=", 4)) settings.gps_on = atoi(p + 4);
@@ -154,31 +155,41 @@ int hw_settings_load(void)
     return r;
 }
 
-static void write_cfg(const char *path, const char *buf, int n)
+/* write through a temporary file + rename; if the file system refuses the
+ * rename (ngffs), write the file in place. Returns 0 on success. */
+static int write_cfg(const char *path, const char *buf, int n)
 {
     char tmp[64];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     int fd = tt_open(tmp, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
-    if(fd < 0) return;
+    if(fd >= 0) {
+        int ok = tt_write(fd, buf, n) == n;
+        tt_close(fd);
+        if(ok && tt_rename(tmp, path) == 0) return 0;
+        tt_unlink(tmp);
+    }
+    fd = tt_open(path, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd < 0) { tt_puts("tt-mesh-ui: cannot write "); tt_puts(path); tt_puts("\n"); return -1; }
     int ok = tt_write(fd, buf, n) == n;
     tt_close(fd);
-    if(ok) tt_rename(tmp, path); else tt_unlink(tmp);
+    return ok ? 0 : -1;
 }
 
 void hw_settings_save(void)
 {
     static char last[512];
     char buf[512];
-    int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_debug=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
+    int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
                      "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
                      settings.tz, settings.tz_auto_dst, settings.music_dir);
     if(!strcmp(buf, last)) return;            /* nothing changed: spare the flash */
-    write_cfg(CFG_FLASH, buf, n);
+    int ok = write_cfg(CFG_FLASH, buf, n) == 0;
+    if(ok) tt_unlink(CFG_OLD_FLASH);          /* an old file must never be read instead */
     if(hw_sd_mounted()) { tt_mkdir(APP_DIR, 0755); write_cfg(CFG_SD, buf, n); }
     tt_sync();
-    strcpy(last, buf);
+    if(ok) strcpy(last, buf);                 /* else: try again at the next save */
 }
 
 int hw_usb_available(void)
