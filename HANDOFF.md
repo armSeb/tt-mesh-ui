@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.2**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.3**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -53,7 +53,8 @@ tt-mesh-ui/
                       toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
   patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000) ;
                       0002 : décompresseur muet (UART0 libre pour MeshCore) ;
-                      0003 : tactile en 480×272 pour tous les écrans 4,3"/5" (XL)
+                      0003 : tactile en 480×272 pour tous les écrans 4,3"/5" (XL) ;
+                      0004 : rétroéclairage du XL rallumé après une veille écran
   config/             config noyau (OpenTom no_console), busybox, nœuds /dev
   rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
                       /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
@@ -135,7 +136,9 @@ Décision : pas d'assembleur pour l'instant.
 - 0.7.1 : patch noyau 0003, le pilote tactile ne connaissait pas l'écran AUO A043FW03V1 (et d'autres
   480×272) et ramenait les appuis à 320×240 : calibration fausse en plein écran sur le XL.
 - 0.7.2 : rétroéclairage du XL par /sys/class/backlight/s3c (brightness 0-100, power 0/4) : sur
-  Livorno le PWM est sur le timer 1, inversé, avec table ; /dev/pwm pilote le timer 0 (sans effet). Étude : /mnt/project-files/etudes/one-xl.md.
+  Livorno le PWM est sur le timer 1, inversé, avec table ; /dev/pwm pilote le timer 0 (sans effet).
+- 0.7.3 : patch noyau 0004, FBIOBLANK (lcdoff) coupe BACKLIGHT_EN et s3c_bl ne le rallumait
+  jamais : écran noir après une veille sur le XL. Rallumé dans s3cbl_set_power(UNBLANK). Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 

@@ -1,0 +1,16 @@
+--- a/drivers/video/backlight/s3c_bl.c	2026-12-15 17:42:52.531470121 +0000
++++ b/drivers/video/backlight/s3c_bl.c	2026-12-15 17:42:52.575167737 +0000
+@@ -494,6 +494,13 @@
+ 		{
+ 			if (s3c_powermode != FB_BLANK_UNBLANK) {
+ 				s3c_powermode = blank;
++
++				/* tt-mesh-ui: FBIOBLANK powerdown (tomtomgo_lcdoff) drops
++				 * BACKLIGHT_EN behind this driver's back and nothing else
++				 * raises it again: the screen stayed dark after a screen
++				 * sleep on the XL IQ Routes */
++				IO_Activate(BACKLIGHT_EN);
++				mdelay(1);
+             
+ 				rc=s3c_setlevel(PWM_BACKLIGHT_MAX);
+ 				if( rc == 0 ) 
