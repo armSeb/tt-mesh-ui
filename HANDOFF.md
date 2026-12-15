@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.1**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.6.2**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -8,7 +8,7 @@ conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar
 Firmware libre pour **TomTom ONE 2nd Edition (4N00.005, carte « CORK »)** : un `ttsystem` complet
 (noyau + busybox + interface LVGL) compilé **entièrement depuis les sources**, sans aucun binaire
 TomTom distribué. Interface système façon montre/smartphone, cartes vectorielles OSM, et à terme un
-compagnon **MeshCore** (LoRa). Dépôt GitHub créé par Seb : `tt-mesh-ui` (pas encore poussé).
+compagnon **MeshCore** (LoRa). Dépôt GitHub : `armSeb/tt-mesh-ui`.
 
 Contraintes fixées par Seb :
 - **Aucun blob d'origine** dans ce qui est distribué. Seule exception tolérée : `gltt` (moteur GPS
@@ -56,6 +56,7 @@ tt-mesh-ui/
     ui.c              shell : barre d'état, bureau (horloge), grille d'apps, pile de vues, réglages
                       rapides, menu Alimentation
     app_gps.c (GPS + Satellites), app_map.c (Carte), app_music.c, app_energy.c, app_settings.c
+    map_proc.c        processus de rendu des tuiles (fork au démarrage, cache 32 tuiles en mémoire partagée)
     hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
     map/ttmap.c       moteur de rendu vectoriel (entiers, AA), partagé avec le PC
     fonts/            générées par tools/mkfonts.sh (Montserrat + DejaVu + FontAwesome + Noto Emoji)
@@ -80,8 +81,7 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
 - Appui court / long sur On/Off (patch noyau).
 - Montage SD avec l'option `utf8`.
 - Courant de charge lu sur l'ADC (voie 6 supposée être PROG sur CORK).
-- **App Carte 0.6.1** : déplacement au doigt, zoom, suivi GPS, bouton ⏱ (mesure).
-- **Temps de rendu réel** : bouton ⏱ dans Carte, ou `tt-mesh-ui --map-bench fichier.ttm 16 lon lat`.
+- **App Carte 0.6.2** : rendu dans le processus séparé (fluidité pendant le rendu), aperçus de zoom.
 
 ## Cartes vectorielles
 
@@ -100,11 +100,26 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
 - Pièges corrigés : ne jamais vider le tampon d'arêtes au milieu d'une forme ; garder les arêtes à
   droite de la tuile (elles ferment les segments) ; les disques doivent être fermés (n divise 256).
 
+## Mesures réelles (0.6.1, Mayotte, ⏱ sur 4 tuiles)
+
+z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ; z12 : 70 ms moy.,
+132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
+Décision : pas d'assembleur pour l'instant.
+
+## Carte 0.6.2
+
+- `map_proc.c` : un processus de rendu forké au démarrage (nice 5, sous l'UI ; l'audio est à -10).
+  Cache de 32 tuiles (4 Mo) en mmap partagé anonyme ; requête dans le bloc partagé + 1 octet dans un
+  pipe pour réveiller ; l'UI interroge à chaque pas (20 ms). Si fork/mmap échoue ou si le processus
+  meurt : rendu sur place comme avant. SIGPIPE ignoré. Tué avant ttn et le redémarrage (umount).
+- Aperçus : tuile manquante = tuile 1 à 4 zooms au-dessus agrandie (plus proche voisin), ou les 4
+  tuiles du zoom inférieur réduites (moyenne 2×2). Remplacées dès que la vraie tuile arrive.
+- ⏱ mesure maintenant dans le processus de rendu (temps réel de rendu, hors UI).
+
 ## Prochaines étapes (ordre proposé)
 
-1. Récupérer les temps réels (⏱) → optimiser : rendu dans un processus séparé (comme l'audio),
-   cache de tuiles plus grand, aperçu du zoom précédent agrandi pendant le rendu, boucle de
-   remplissage en assembleur ARMv5TE si elle domine, alléger les bâtiments au z15.
+1. Valider la 0.6.2 sur l'appareil. Si le z14 reste gênant : alléger les bâtiments au z14-15
+   (mkmap, simple), l'assembleur seulement si un profil montre que le remplissage domine.
 2. App Carte : choix de la carte, thème nuit, rotation cap en haut, traces GPX, POI.
 3. Plus tard : moteur Navit (routage/recherche) derrière une interface LVGL (Navit = GPLv2 → tout
    le projet en GPLv2 ; licence du dépôt encore à choisir par Seb).

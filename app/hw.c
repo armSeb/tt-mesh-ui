@@ -7,6 +7,7 @@
  */
 #include "hw.h"
 #include "audio.h"
+#include "map_proc.h"
 #include "gps.h"
 #include "tt_sys.h"
 #include <string.h>
@@ -212,6 +213,7 @@ int hw_launch_ttn(void)
 {
     extern char **tt_envp;
     audio_shutdown();
+    mapr_shutdown();                  /* frees its memory and the open map file (umount) */
     hw_settings_save();
     tt_sync();
     hw_backlight_set(settings.backlight);
@@ -252,6 +254,7 @@ void hw_power(int reboot)
         return;
     }
     audio_shutdown();
+    mapr_shutdown();                  /* frees its memory and the open map file (umount) */
     hw_settings_save();
     tt_sync();
     tt_umount2("/mnt/sdcard", 0);

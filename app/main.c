@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "hw.h"
 #include "power.h"
+#include "map_proc.h"
 #include "map/ttmap.h"
 #include <string.h>
 #include <stdlib.h>
@@ -297,8 +298,10 @@ int main(int argc, char **argv)
         if(argc > 4) audio_sim(argv[4]);
         if(argc > 5) sim_vis = argv[5][0] - '0';
         extern int hw_sim_sd; hw_sim_sd = tt_file_exists("/mnt/sdcard");
+        mapr_start();
     } else {
-        audio_start();                       /* fork early: small child */
+        audio_start();                       /* fork early: small children */
+        mapr_start();
         if(fb_init() < 0) return 1;
         ts_init();
     }

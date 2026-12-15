@@ -25,7 +25,7 @@ XMP_SRC := $(addprefix $(XMP)/src/,virtual.c format.c period.c player.c read_eve
            loaders/mod_load.c loaders/s3m_load.c loaders/it_load.c)
 LV_SRC  := $(shell find $(LVGL)/src -name '*.c')
 APP     := main.c ui.c app_gps.c app_map.c app_music.c app_energy.c app_settings.c tz.c \
-           gps.c audio.c hw.c power.c tt_util.c map/ttmap.c $(wildcard fonts/*.c)
+           gps.c audio.c hw.c power.c tt_util.c map_proc.c map/ttmap.c $(wildcard fonts/*.c)
 OBJ     := $(BUILD)/start.o $(patsubst %.c,$(BUILD)/app/%.o,$(APP)) \
            $(patsubst $(LVGL)/%.c,$(BUILD)/lvgl/%.o,$(LV_SRC)) \
            $(patsubst $(XMP)/src/%.c,$(BUILD)/xmp/%.o,$(XMP_SRC))
