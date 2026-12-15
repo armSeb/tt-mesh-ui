@@ -134,9 +134,11 @@ static void page_gps(lv_event_t *e)
     x1 = ui_list_item(l, ICON_INFO, "État", "");
     x2 = ui_list_item(l, ICON_PIN, "Position", "");
     x3 = ui_list_item(l, ICON_CHART, "Trames NMEA", "");
-    char gl[4] = "";
+    char gl[4] = "", gt[8] = "";
     tt_read_file("/proc/barcelona/gldetected", gl, sizeof(gl));
-    ui_list_item(l, ICON_CHIP, "Puce", gl[0] == '1' ? "Global Locate (gltt)" : "SiRF / NMEA");
+    tt_read_file("/proc/barcelona/gpstype", gt, sizeof(gt));
+    ui_list_item(l, ICON_CHIP, "Puce", gl[0] != '1' ? "SiRF / NMEA" :
+                 atoi(gt) == 130 ? "Broadcom BCM4750 (glgps)" : "Global Locate (gltt)");
     ui_list_note(l, "Désactivé, le récepteur est arrêté (économie d'énergie). L'heure système est "
                     "réglée par le GPS dès le premier fix.");
     gps_page_tick();

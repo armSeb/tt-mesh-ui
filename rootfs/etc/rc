@@ -37,48 +37,92 @@ usb_start >/dev/null 2>&1
 # touchscreen calibration: done by tt-mesh-ui itself (factory values in /mnt/flash/sysfile/cal)
 
 # GPS Global Locate (gldetected=1): the chip is host-based, its navigation engine is
-# TomTom's closed gltt daemon. This system ships NO TomTom binary: gl_start()
-# extracts gltt from the unit's own firmware (internal memory) on first boot and
-# keeps it next to the settings. gltt writes NMEA into /var/run/gpspipe for the UI.
-# The UI turns the GPS off by creating /tmp/gps.off (and killing gltt).
+# a closed TomTom daemon: gltt (ONE), or glgps + /etc/glconfig.xml on Broadcom
+# BCM4750 "Barracuda" chips (gpstype 130, XL IQ Routes). This system ships NO
+# TomTom binary: gl_start() extracts the daemon from the unit's own firmware on
+# first boot (TomTom's ttsystem holds both daemons, so the ONE's original
+# ttsystem also serves the XL) and keeps it next to the settings. The daemon
+# writes NMEA into /var/run/gpspipe for the UI.
+# The UI turns the GPS off by creating /tmp/gps.off (and killing the daemon).
 APPDIR=/mnt/sdcard/tt-mesh-ui
+GLLIB=$APPDIR/gllib
+
+# gl_need: files still missing for this unit's daemon (names in $APPDIR)
+gl_need() {
+  n=""
+  for f in $GLFILES; do [ -s $APPDIR/$f ] || n="$n $f"; done
+  echo $n
+}
+
+# gl_take <dir>: copy what is still missing from an extracted tree (or a TomTom-mod SD)
+gl_take() {
+  for f in `gl_need`; do
+    case $f in
+      glconfig.xml) src="$1/etc/glconfig.xml" ;;
+      *)            src="$1/bin/$f" ;;
+    esac
+    if [ -n "$src" ] && [ -s "$src" ]; then
+      cp -L "$src" $APPDIR/$f.tmp && mv $APPDIR/$f.tmp $APPDIR/$f && chmod 755 $APPDIR/$f && echo "$f <- $src" >> $L
+    fi
+  done
+  # glgps may need the C++ runtime: take TomTom's own next to it (not in our rootfs)
+  if [ "$GLD" = glgps ] && [ ! -s $GLLIB/libstdc++.so.5 ] && ls $1/lib/libstdc++.so.5* >/dev/null 2>&1; then
+    mkdir -p $GLLIB
+    for l in libstdc++.so.5 libgcc_s.so.1; do
+      [ -e $1/lib/$l ] && cp -L $1/lib/$l $GLLIB/$l && echo "$l <- $1/lib" >> $L
+    done
+  fi
+}
+
 gl_start() {
   [ "`cat /proc/barcelona/gldetected 2>/dev/null`" = "1" ] || return 0
   mkdir -p $APPDIR
   L=$APPDIR/gl.log
   echo "`date` gl_start" > $L
+  if [ "`cat /proc/barcelona/gpstype`" = "130" ]; then
+    GLD=glgps; GLFILES="glgps glconfig.xml"
+  else
+    GLD=gltt; GLFILES="gltt"
+  fi
   # previous name of this project kept gltt in /mnt/sdcard/opentom
   [ -f $APPDIR/gltt ] || [ ! -f /mnt/sdcard/opentom/gltt ] || cp /mnt/sdcard/opentom/gltt $APPDIR/gltt
-  if [ ! -f $APPDIR/gltt ]; then
+  if [ -n "`gl_need`" ]; then
     for t in /mnt/sdcard/ttsystem.orig /mnt/sdcard/ttsystem.tomtom /mnt/movinand/ttsystem.orig /mnt/movinand/ttsystem; do
+      [ -n "`gl_need`" ] || break
       if [ ! -f $t ]; then echo "absent: $t" >> $L; continue; fi
       echo "essai: $t" >> $L
       rm -rf /tmp/glx && mkdir -p /tmp/glx
-      ( cd /tmp/glx && /bin/tt-mesh-ui --ttbl-sec0 $t 2>>$L | gunzip 2>>$L | cpio -i -d bin/gltt ./bin/gltt >>$L 2>&1 )
-      g=`ls /tmp/glx/bin/gltt /tmp/glx/./bin/gltt 2>/dev/null | head -n 1`
-      if [ -n "$g" ] && [ -s "$g" ]; then
-        cp "$g" $APPDIR/gltt.tmp && mv $APPDIR/gltt.tmp $APPDIR/gltt && chmod 755 $APPDIR/gltt
-        echo "gltt extrait de $t" >> $L
-        break
-      fi
-      echo "pas de gltt dans $t" >> $L
+      ( cd /tmp/glx && /bin/tt-mesh-ui --ttbl-sec0 $t 2>>$L | gunzip 2>>$L | \
+        cpio -i -d 'bin/gl*' './bin/gl*' etc/glconfig.xml ./etc/glconfig.xml \
+                   'lib/libstdc++*' './lib/libstdc++*' 'lib/libgcc_s*' './lib/libgcc_s*' >>$L 2>&1 )
+      gl_take /tmp/glx
+      rm -rf /tmp/glx
     done
-    rm -rf /tmp/glx
+    # TomTom firmwares modified to run from the memory ("9510" layout)
+    gl_take /mnt/sdcard
+    gl_take /mnt/sdcard/9510
     sync
   fi
-  [ -f $APPDIR/gltt ] || { echo "gltt introuvable" >> $L; return 1; }
-  echo "lancement de gltt" >> $L
+  if [ -n "`gl_need`" ]; then echo "introuvable :`gl_need`" >> $L; return 1; fi
+  echo "lancement de $GLD" >> $L
   ln -sf `cat /proc/barcelona/gpsdev` /dev/gpsdata
   mkdir -p /var/run/gl /var/log/gl
   [ -p /var/run/gpspipe ] || mknod /var/run/gpspipe p
-  case "`cat /proc/barcelona/gpstype`" in
-    128) rf="-rftype HH_4L" ;;
-    129) rf="-rftype HH_4L_INT_ON" ;;
-    *)   rf="" ;;
-  esac
+  if [ $GLD = glgps ]; then
+    cp $APPDIR/glconfig.xml /etc/glconfig.xml
+    mkdir -p /mnt/sdcard/gl/log
+    cmd="LD_LIBRARY_PATH=$GLLIB $APPDIR/glgps normal"
+  else
+    case "`cat /proc/barcelona/gpstype`" in
+      128) rf="-rftype HH_4L" ;;
+      129) rf="-rftype HH_4L_INT_ON" ;;
+      *)   rf="" ;;
+    esac
+    cmd="$APPDIR/gltt -baud 115200 -periodic 2000 -fix_start normal $rf"
+  fi
   ( while true; do
       if [ -f /tmp/gps.off ]; then sleep 2; continue; fi
-      /bin/sh -c "$APPDIR/gltt -baud 115200 -periodic 2000 -fix_start normal $rf" >/dev/null 2>&1
+      /bin/sh -c "$cmd" >/dev/null 2>/tmp/gl.err
       sleep 2
     done ) &
 }

@@ -227,26 +227,37 @@ static uint32_t draw_buf_size;
 char **tt_envp;
 
 /*
- * Write section 0 (gzip'd initramfs) of a TTBL image to stdout. Used by /etc/rc
+ * Write the gzip'd initramfs section of a TTBL image to stdout. Used by /etc/rc
  * to fetch the GL GPS daemon from the TomTom's OWN firmware on first boot, so
- * that no TomTom binary is ever shipped with this system.
+ * that no TomTom binary is ever shipped with this system. It is section 0 in
+ * the ONE's images and section 1 in the XL's (kernel first): take the first
+ * section that starts with the gzip magic.
  */
 static int ttbl_sec0(const char *path)
 {
     int fd = tt_open(path, TT_O_RDONLY);
     if(fd < 0) return 1;
     uint32_t h[3];
-    if(tt_read(fd, h, 12) != 12 || h[0] != 0x4C425454 /* "TTBL" */) { tt_close(fd); return 1; }
-    uint32_t left = h[1];
+    if(tt_read(fd, h, 4) != 4 || h[0] != 0x4C425454 /* "TTBL" */) { tt_close(fd); return 1; }
     static char buf[16384];
-    while(left) {
-        long n = tt_read(fd, buf, left < sizeof(buf) ? left : sizeof(buf));
-        if(n <= 0) break;
-        tt_write(1, buf, n);
-        left -= n;
+    for(int sec = 0; sec < 4; sec++) {
+        if(tt_read(fd, h, 10) != 10 || h[0] == 0) break;   /* len, load address, 2 data bytes */
+        uint32_t left = h[0] - 2;
+        if((h[2] & 0xFFFF) == 0x8B1F) {                     /* gzip */
+            tt_write(1, &h[2], 2);
+            while(left) {
+                long n = tt_read(fd, buf, left < sizeof(buf) ? left : sizeof(buf));
+                if(n <= 0) break;
+                tt_write(1, buf, n);
+                left -= n;
+            }
+            tt_close(fd);
+            return left ? 1 : 0;
+        }
+        if(tt_lseek(fd, left + 16, 1 /* SEEK_CUR */) < 0) break;   /* data + signature */
     }
     tt_close(fd);
-    return left ? 1 : 0;
+    return 1;
 }
 
 /* --map-bench file.ttm z [lon lat]: time the renderer on a 4x3 block of tiles

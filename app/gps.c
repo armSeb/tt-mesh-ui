@@ -13,6 +13,7 @@
 #include "tt_sys.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 gps_info_t gps;
 
@@ -44,7 +45,8 @@ static const struct { int baud; uint32_t flag; } rates[] = {
 #define NRATES (int)(sizeof(rates) / sizeof(rates[0]))
 
 static int fd = -1;
-static int gl_mode;            /* Global Locate chip: NMEA comes from gltt via a FIFO */
+static int gl_mode;            /* Global Locate chip: NMEA comes from gltt/glgps via a FIFO */
+static const char *gl_name = "gltt";   /* glgps on BCM4750 "Barracuda" units (XL) */
 static uint32_t gl_retry;
 #define GL_PIPE "/var/run/gpspipe"
 static int rate_idx;
@@ -79,15 +81,19 @@ void gps_init(void)
     char dev[32] = "ttySAC2", gl[8];
     tt_read_file("/proc/barcelona/gpsdev", dev, sizeof(dev));
     if(tt_read_file("/proc/barcelona/gldetected", gl, sizeof(gl)) > 0 && gl[0] == '1') {
-        /* Global Locate: the chip is driven by TomTom's gltt daemon (started by
-         * /etc/rc), which writes NMEA into a named pipe */
+        /* Global Locate: the chip is driven by TomTom's gltt daemon, or glgps on
+         * Barracuda chips (gpstype 130), started by /etc/rc; NMEA comes through a
+         * named pipe */
+        char gt[8] = "";
+        tt_read_file("/proc/barcelona/gpstype", gt, sizeof(gt));
+        if(atoi(gt) == 130) gl_name = "glgps";
         gl_mode = 1;
-        strcpy(gps.dev, "/dev/gltt");
+        strcpy(gps.dev, "/dev/"); strcat(gps.dev, gl_name);
         /* O_RDWR on the FIFO: we never see EOF and gltt never gets SIGPIPE */
         fd = tt_open(GL_PIPE, TT_O_RDWR | TT_O_NONBLOCK);
         gps.port_open = fd >= 0;
         gl_retry = tt_ms();
-        strcpy(gps.status, fd >= 0 ? "Global Locate : attente de gltt…" : "Global Locate : gltt absent");
+        sprintf(gps.status, fd >= 0 ? "Global Locate : attente de %s…" : "Global Locate : %s absent", gl_name);
         return;
     }
     strcpy(gps.dev, "/dev/");
@@ -283,7 +289,7 @@ static void gl_poll(void)
             if(tt_read_file(APP_DIR "/gl.log", buf, sizeof(buf)) > 0) {
                 char *l = strrchr(buf, '\n');
                 snprintf(gps.status, sizeof(gps.status), "GL : %s", l ? l + 1 : buf);
-            } else strcpy(gps.status, "Global Locate : attente de gltt…");
+            } else sprintf(gps.status, "Global Locate : attente de %s…", gl_name);
         }
     }
 }
@@ -321,7 +327,7 @@ void gps_set_enabled(int on)
         strcpy(gps.status, "GPS désactivé");
     } else {
         if(!gl_mode) { fd = -1; gps_init(); }
-        else strcpy(gps.status, "Global Locate : démarrage de gltt…");
+        else sprintf(gps.status, "Global Locate : démarrage de %s…", gl_name);
     }
 }
 

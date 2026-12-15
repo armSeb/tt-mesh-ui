@@ -1,7 +1,7 @@
-# tt-mesh-ui : système libre pour TomTom ONE, construit 100 % depuis les sources
+# tt-mesh-ui : système libre pour TomTom ONE et XL, construit 100 % depuis les sources
 
-`tt-mesh-ui` transforme un TomTom ONE (2nd Edition, 4N00.005, carte « CORK », S3C2412)
-en petit appareil Linux à interface LVGL : bureau avec horloge, grille d'applications,
+`tt-mesh-ui` transforme un TomTom ONE (2nd Edition, 4N00.005, carte « CORK », S3C2412,
+320×240) ou un TomTom XL IQ Routes (carte « Livorno », S3C2412, 480×272, 64 Mo) en petit appareil Linux à interface LVGL : bureau avec horloge, grille d'applications,
 GPS, satellites, lecteur de modules musicaux, énergie, paramètres. La suite visée est un
 compagnon [MeshCore](https://github.com/meshcore-dev/MeshCore) (LoRa).
 
@@ -52,6 +52,10 @@ Tout est compilé depuis les sources et peut être redistribué (GPL/LGPL/MIT/OF
   distribué : au premier démarrage, `/etc/rc` l'extrait du firmware d'origine du TomTom lui-même
   (`ttsystem` de la mémoire interne, ou `ttsystem.orig` laissé par `make install`) et le garde dans
   `tt-mesh-ui/gltt` sur la carte. Sans firmware d'origine, tout fonctionne sauf le GPS.
+* **GPS Broadcom BCM4750 « Barracuda »** (`gpstype` = 130, cas du XL IQ Routes) : même principe
+  avec `glgps` et `/etc/glconfig.xml`. Le `ttsystem` TomTom contient les deux démons : celui
+  d'origine d'un ONE convient aussi, copié sur le XL sous le nom `ttsystem.orig`. Les firmwares
+  modifiés qui gardent les programmes dans la mémoire (`bin/`, `9510/`) sont aussi reconnus.
 * **Bluetooth** (CSR BlueCore3) : l'initialisation libre (BCSP + BCCMD) est en cours d'écriture.
 
 ## Installation d'une release
@@ -102,7 +106,8 @@ Mesure sur le TomTom : `tt-mesh-ui --map-bench /mnt/sdcard/carte.ttm 16 <lon> <l
 
 ## Tests sur PC (qemu-arm)
 
-    qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue> [module.xm] [vis]   # rendu 320x240 RGB565
+    qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue> [module.xm] [vis]   # rendu RGB565 ; fb.raw de
+    #  320*240*2 octets = ONE, 480*272*2 = XL (head -c 261120 /dev/zero > fb.raw)
     #  vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres,
     #         7 à propos, 8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure
     python3 tools/shot.py fb.raw capture.png

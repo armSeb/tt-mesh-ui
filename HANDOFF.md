@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.8**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.0**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -41,7 +41,7 @@ Contraintes fixées par Seb :
   (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
   Pas de pastille identifiée avec certitude (BGA) : prévu un « chercheur de broches » (module qui
   fait clignoter une broche à la fois).
-- Seb possède aussi un **ONE XL** (pas encore examiné : demander `/proc/barcelona/*` et photos).
+- Seb possède aussi un **XL IQ Routes** (carte Livorno) : voir la section 0.7.0.
 
 ## Architecture
 
@@ -118,6 +118,19 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
 z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ; z12 : 70 ms moy.,
 132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
 Décision : pas d'assembleur pour l'instant.
+
+## 0.7.0 : TomTom XL IQ Routes (Livorno)
+
+- Même noyau (la carte Livorno y est), même S3C2412 ; 64 Mo, écran 480×272 (AUO A043FW03V1 sur
+  l'appareil de Seb, tfttype 19), GPS BCM4750 « Barracuda » (gpstype 130 → glgps + glconfig.xml),
+  pas de Bluetooth, mémoire interne 3,9 Go seulement. La 0.6.8 du ONE y démarrait déjà (telnet OK).
+- Interface : taille lue sur /dev/fb ; `SCR_W/SCR_H` = variables, mises en page pensées pour
+  320×240 qui grandissent de `DW/DH`. Simulateur : fb.raw de 480*272*2 octets = XL.
+- rc : extraction de gltt OU glgps + glconfig.xml (+ libstdc++/libgcc_s de TomTom dans
+  `tt-mesh-ui/gllib`), depuis ttsystem.orig (celui d'un ONE convient) puis `/mnt/sdcard/bin` et
+  `/mnt/sdcard/9510` (firmwares modifiés). `--ttbl-sec0` prend la section gzip où qu'elle soit
+  (le ttsystem du XL met le noyau en premier). Erreurs du démon dans /tmp/gl.err.
+- Courant de charge : RPROG 2260 Ω si modelid 35. Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 
