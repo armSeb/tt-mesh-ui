@@ -192,9 +192,9 @@ static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
  * (telnet, for debugging) still work */
 static int fb_init_headless(void)
 {
-    static uint16_t mem[320 * 240];
     fb_w = 320; fb_h = 240; fb_bpp = 16; fb_stride = 640; fb_bgr = 0;
-    fb_mem = (uint8_t *)mem;
+    fb_mem = malloc(fb_stride * fb_h);
+    if(!fb_mem) return -1;
     tt_puts("tt-mesh-ui: no framebuffer, running headless\n");
     return 0;
 }
@@ -203,7 +203,10 @@ static int fb_init_sim(const char *path)
 {
     int fd = tt_open(path, TT_O_RDWR);
     if(fd < 0) { tt_puts("tt-mesh-ui: cannot open sim file\n"); return -1; }
-    fb_w = 320; fb_h = 240; fb_bpp = 16; fb_stride = 640; fb_bgr = 0;
+    /* the file size picks the screen: 480x272x2 bytes = XL, anything else = ONE */
+    struct tt_kstat st;
+    int xl = tt_fstat(fd, &st) == 0 && st.st_size >= 480 * 272 * 2;
+    fb_w = xl ? 480 : 320; fb_h = xl ? 272 : 240; fb_bpp = 16; fb_stride = fb_w * 2; fb_bgr = 0;
     fb_mem = tt_mmap(0, fb_stride * fb_h, TT_PROT_READ | TT_PROT_WRITE, TT_MAP_SHARED, fd, 0);
     return fb_mem == TT_MAP_FAILED ? -1 : 0;
 }
@@ -217,7 +220,9 @@ static const char *sim_nmea =
     "$GPGSV,3,3,09,31,05,340,*40\r\n"
     "$GPRMC,103512.000,A,4353.6210,N,00049.8730,W,47.25,212.4,141226,,,A*7E\r\n";
 
-static uint8_t draw_buf[320 * 120 * 2] __attribute__((aligned(8)));
+/* LVGL draw buffer: half a screen (malloc'd once the screen size is known) */
+static uint8_t *draw_buf;
+static uint32_t draw_buf_size;
 
 char **tt_envp;
 
@@ -329,12 +334,17 @@ int main(int argc, char **argv)
         extern int64_t tz_sim_time; tz_sim_time = 1797327312LL;   /* 2026-12-15 09:35:12 UTC */
     }
 
+    extern int ui_scr_w, ui_scr_h;
+    ui_scr_w = fb_w; ui_scr_h = fb_h;
     lv_init();
     lv_tick_set_cb(tick_cb);
     lv_display_t *disp = lv_display_create(fb_w, fb_h);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(disp, flush_cb);
-    lv_display_set_buffers(disp, draw_buf, NULL, sizeof(draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    draw_buf_size = fb_w * (fb_h / 2) * 2;
+    draw_buf = malloc(draw_buf_size + 8);
+    draw_buf = (uint8_t *)(((uintptr_t)draw_buf + 7) & ~(uintptr_t)7);
+    lv_display_set_buffers(disp, draw_buf, NULL, draw_buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_theme_t *th = lv_theme_default_init(disp, lv_color_hex(0x2f81f7), lv_color_hex(0x3fb950), 1, &tt_font_14);
     lv_display_set_theme(disp, th);
 

@@ -187,7 +187,7 @@ static void page_tz(lv_event_t *e)
     lv_obj_t *cur = 0;
     for(int i = 0; i < tz_count(); i++) {
         lv_obj_t *it = ui_list_item(l, i == settings.tz ? LV_SYMBOL_OK : "   ", tz_name(i), tz_has_dst(i) ? ICON_SUN : "");
-        lv_obj_set_width(lv_obj_get_child(it, 0), 262);
+        lv_obj_set_width(lv_obj_get_child(it, 0), 262 + DW);
         lv_obj_set_width(lv_obj_get_child(it, 1), 24);
         lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(it, tz_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -352,7 +352,7 @@ static lv_obj_t *entry(lv_obj_t *l, const char *icon, const char *txt, lv_event_
     lv_obj_t *chev = ui_label(it, &tt_font_12, COL_DIM, LV_SYMBOL_RIGHT);
     lv_obj_align(chev, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_t *v = lv_obj_get_user_data(it);
-    lv_obj_set_width(v, 148);
+    lv_obj_set_width(v, 148 + DW / 2);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, -18, 0);
     return it;
 }

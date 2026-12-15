@@ -1,7 +1,8 @@
 /*
  * ui_common.h - shared look and navigation of the tt-mesh-ui system UI.
  *
- * Screen 320x240: status bar (STATUS_H) on top, then a content area where
+ * Screen size comes from /dev/fb at start-up: 320x240 on the ONE, 480x272 on
+ * the XL. Layouts are written for 320x240 and grow by DW/DH. Status bar (STATUS_H) on top, then a content area where
  * "views" are stacked: desktop -> app grid -> app -> sub-pages. Apps build
  * their page lazily, the first time they are opened (fast boot).
  */
@@ -26,8 +27,11 @@ LV_FONT_DECLARE(tt_font_clock)
 #define COL_WARN    lv_color_hex(0xd29922)
 #define COL_BAD     lv_color_hex(0xf85149)
 
-#define SCR_W     320
-#define SCR_H     240
+extern int ui_scr_w, ui_scr_h;          /* set from the framebuffer before ui_init() */
+#define SCR_W     ui_scr_w
+#define SCR_H     ui_scr_h
+#define DW        (SCR_W - 320)            /* extra width over the ONE's 320x240 */
+#define DH        (SCR_H - 240)            /* extra height */
 #define STATUS_H  24
 #define CONTENT_H (SCR_H - STATUS_H)
 

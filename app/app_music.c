@@ -172,7 +172,7 @@ static void btn_list(lv_event_t *e)
     lv_obj_t *p = ui_push_page("Fichiers", 0);
     lv_obj_add_event_cb(p, browser_closed, LV_EVENT_DELETE, NULL);
     m_path = label(p, &tt_font_12, COL_DIM, "/ (carte SD)");
-    lv_obj_set_width(m_path, 250);
+    lv_obj_set_width(m_path, 250 + DW);
     lv_label_set_long_mode(m_path, LV_LABEL_LONG_DOT);
     lv_obj_align(m_path, LV_ALIGN_TOP_LEFT, 10, 10);
     lv_obj_t *b = lv_button_create(p);
@@ -240,7 +240,7 @@ static void vis_draw(lv_event_t *e)
 
     if(vis_mode == 0) {
         /* spectrum: 32 bars + falling peaks */
-        int sw = 214, bw = sw / VIS_BANDS;
+        int sw = 214 + DW, bw = sw / VIS_BANDS;
         for(int b = 0; b < VIS_BANDS; b++) {
             int x = a.x1 + 4 + b * bw;
             int h = sp_val[b] * (H - 6) / 100;
@@ -348,8 +348,9 @@ static void vis_tick(lv_timer_t *t)
 static lv_obj_t *ctl_button(lv_obj_t *p, const char *sym, lv_event_cb_t cb, int x, lv_obj_t **lbl)
 {
     lv_obj_t *b = lv_button_create(p);
-    lv_obj_set_size(b, 56, 38);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x, -6);
+    int i = (x - 4) / 63;                     /* layout made for 320 px: 5 buttons, 63 px apart */
+    lv_obj_set_size(b, 56 + DW / 5, 38);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, 4 + i * (63 + DW / 5), -6);
     lv_obj_set_style_bg_color(b, COL_PANEL, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
@@ -362,11 +363,11 @@ static lv_obj_t *ctl_button(lv_obj_t *p, const char *sym, lv_event_cb_t cb, int 
 static void music_build(lv_obj_t *p)
 {
     m_title = label(p, &tt_font_14, COL_TEXT, "Aucun module");
-    lv_obj_set_width(m_title, 236);
+    lv_obj_set_width(m_title, 236 + DW);
     lv_label_set_long_mode(m_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_align(m_title, LV_ALIGN_TOP_LEFT, 8, 6);
     m_sub = label(p, &tt_font_12, COL_DIM, "touchez " LV_SYMBOL_LIST " pour choisir");
-    lv_obj_set_width(m_sub, 236);
+    lv_obj_set_width(m_sub, 236 + DW);
     lv_label_set_long_mode(m_sub, LV_LABEL_LONG_DOT);
     lv_obj_align(m_sub, LV_ALIGN_TOP_LEFT, 8, 26);
     m_time = label(p, &tt_font_20, COL_TEXT, "0:00");
@@ -375,15 +376,15 @@ static void music_build(lv_obj_t *p)
     lv_obj_align(m_total, LV_ALIGN_TOP_RIGHT, -8, 27);
 
     m_vis = plain(p);
-    lv_obj_set_size(m_vis, SCR_W, 104);
+    lv_obj_set_size(m_vis, SCR_W, 104 + DH);
     lv_obj_align(m_vis, LV_ALIGN_TOP_LEFT, 0, 46);
     lv_obj_add_flag(m_vis, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(m_vis, vis_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(m_vis, vis_click, LV_EVENT_CLICKED, NULL);
 
     m_prog = lv_bar_create(p);
-    lv_obj_set_size(m_prog, 304, 4);
-    lv_obj_align(m_prog, LV_ALIGN_TOP_MID, 0, 156);
+    lv_obj_set_size(m_prog, 304 + DW, 4);
+    lv_obj_align(m_prog, LV_ALIGN_TOP_MID, 0, 156 + DH);
     lv_bar_set_range(m_prog, 0, 1000);
 
     ctl_button(p, LV_SYMBOL_LIST, btn_list, 4, 0);

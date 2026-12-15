@@ -74,7 +74,7 @@ static int est_discharge(int *minutes)
 static void row(lv_obj_t *p, int i, int y)
 {
     e_rows[i] = ui_label(p, i == 0 ? &tt_font_14 : &tt_font_12, i == 0 ? COL_TEXT : COL_DIM, "");
-    lv_obj_set_width(e_rows[i], 196);
+    lv_obj_set_width(e_rows[i], 196 + DW);
     lv_label_set_long_mode(e_rows[i], LV_LABEL_LONG_DOT);
     lv_obj_align(e_rows[i], LV_ALIGN_TOP_LEFT, 116, y);
 }
@@ -101,7 +101,7 @@ static void energy_build(lv_obj_t *p)
     row(p, 0, 6); row(p, 1, 30); row(p, 2, 48); row(p, 3, 66); row(p, 4, 84);
 
     e_chart = lv_chart_create(p);
-    lv_obj_set_size(e_chart, 304, 92);
+    lv_obj_set_size(e_chart, 304 + DW, 92 + DH);
     lv_obj_align(e_chart, LV_ALIGN_BOTTOM_MID, 0, -6);
     lv_chart_set_type(e_chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(e_chart, NHIST);
@@ -123,7 +123,7 @@ static void energy_build(lv_obj_t *p)
     lv_obj_t *lg = ui_label(p, &tt_font_12, COL_OK, "— tension 3,4…4,25 V");
     lv_obj_align(lg, LV_ALIGN_TOP_LEFT, 12, 102);
     lg = ui_label(p, &tt_font_12, COL_WARN, "— charge (mA)");
-    lv_obj_align(lg, LV_ALIGN_TOP_LEFT, 150, 102);
+    lv_obj_align(lg, LV_ALIGN_TOP_LEFT, 150 + DW / 2, 102);
     lg = ui_label(p, &tt_font_12, COL_DIM, "1 heure");
     lv_obj_align(lg, LV_ALIGN_TOP_RIGHT, -12, 102);
 }
