@@ -1,0 +1,88 @@
+From fb81a7ed74bc4f21e6b2855b8997d562368609ed Mon Sep 17 00:00:00 2001
+From: armSeb <12976342+armSeb@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:27:23 +0000
+Subject: [PATCH] companion_radio: hardware UART companion on nRF52 (Serial1),
+ add ProMicro_companion_radio_serial env
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nqsr6c5xcx4SztiKR3BFqh
+---
+ examples/companion_radio/main.cpp | 16 ++++++++++++++--
+ variants/promicro/platformio.ini  | 28 +++++++++++++++++++++++++++-
+ 2 files changed, 41 insertions(+), 3 deletions(-)
+
+diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
+index 57a33c1..a5ec6e0 100644
+--- a/examples/companion_radio/main.cpp
++++ b/examples/companion_radio/main.cpp
+@@ -85,7 +85,15 @@ MultiSerialInterface interface_manager;
+ #if defined(SERIAL_RX)
+   #include <helpers/ArduinoSerialInterface.h>
+   ArduinoSerialInterface hardware_serial_interface;
+-  HardwareSerial companion_serial(1);
++  #if defined(NRF52_PLATFORM)
++    // nRF52 (Adafruit core): no HardwareSerial(n) constructor, use the UARTE instance Serial1
++    #define companion_serial Serial1
++  #else
++    HardwareSerial companion_serial(1);
++  #endif
++  #ifndef SERIAL_BAUD_COMPANION
++    #define SERIAL_BAUD_COMPANION 115200
++  #endif
+ #endif
+ 
+ // platform file system
+@@ -308,8 +316,12 @@ void setup() {
+ 
+ // add hardware serial interface
+ #if defined(SERIAL_RX)
++#if defined(NRF52_PLATFORM)
++  ((Uart *)&companion_serial)->setPins(SERIAL_RX, SERIAL_TX);
++#else
+   companion_serial.setPins(SERIAL_RX, SERIAL_TX);
+-  companion_serial.begin(115200);
++#endif
++  companion_serial.begin(SERIAL_BAUD_COMPANION);
+   hardware_serial_interface.begin(companion_serial);
+   interface_manager.addInterface(InterfaceType::HardwareSerial, &hardware_serial_interface);
+ #endif
+diff --git a/variants/promicro/platformio.ini b/variants/promicro/platformio.ini
+index 41cd725..8d62b56 100644
+--- a/variants/promicro/platformio.ini
++++ b/variants/promicro/platformio.ini
+@@ -185,4 +185,30 @@ lib_deps =
+ [env:ProMicro_kiss_modem]
+ extends = Promicro
+ build_src_filter = ${Promicro.build_src_filter}
+-  +<../examples/kiss_modem/>
+\ No newline at end of file
++  +<../examples/kiss_modem/>
++; Companion over a hardware UART (e.g. to a host MCU/SBC/PND), USB kept for config/debug.
++; Serial1 on D0 = P0.08 (RX) / D1 = P0.06 (TX), 115200 8N1, same framing as USB companion.
++; GPS is disabled because the Promicro GPS driver also uses Serial1.
++[env:ProMicro_companion_radio_serial]
++extends = Promicro
++board_build.ldscript = boards/nrf52840_s140_v6_extrafs.ld
++board_upload.maximum_size = 712704
++build_flags = ${Promicro.build_flags}
++  -I src/helpers/ui/companion-new
++  -D MAX_CONTACTS=350
++  -D MAX_GROUP_CHANNELS=40
++  -D DISPLAY_CLASS=SSD1306Display
++  -D ENABLE_USB_INTERFACE
++  -D SERIAL_RX=PIN_SERIAL1_RX
++  -D SERIAL_TX=PIN_SERIAL1_TX
++  -UENV_INCLUDE_GPS
++; NOTE: DO NOT ENABLE -->  -D MESH_PACKET_LOGGING=1
++; NOTE: DO NOT ENABLE -->  -D MESH_DEBUG=1
++build_src_filter = ${Promicro.build_src_filter}
++  +<helpers/ui/SSD1306Display.cpp>
++  +<helpers/ui/MomentaryButton.cpp>
++  +<../examples/companion_radio/*.cpp>
++  +<helpers/ui/companion-new>
++lib_deps = ${Promicro.lib_deps}
++  adafruit/RTClib @ ^2.1.3
++  densaugeo/base64 @ ~1.4.0
+-- 
+2.43.0
+
