@@ -1,0 +1,102 @@
+/*
+ * ui_common.h - shared look and navigation of the tt-mesh-ui system UI.
+ *
+ * Screen 320x240: status bar (STATUS_H) on top, then a content area where
+ * "views" are stacked: desktop -> app grid -> app -> sub-pages. Apps build
+ * their page lazily, the first time they are opened (fast boot).
+ */
+#ifndef UI_COMMON_H
+#define UI_COMMON_H
+#include "lvgl.h"
+
+LV_FONT_DECLARE(tt_font_12)
+LV_FONT_DECLARE(tt_font_14)
+LV_FONT_DECLARE(tt_font_20)
+LV_FONT_DECLARE(tt_font_32)
+LV_FONT_DECLARE(tt_font_clock)
+
+#define COL_BG      lv_color_hex(0x0d1117)
+#define COL_BAR     lv_color_hex(0x05080c)
+#define COL_PANEL   lv_color_hex(0x161d27)
+#define COL_PANEL2  lv_color_hex(0x1f2933)
+#define COL_TEXT    lv_color_hex(0xe6edf3)
+#define COL_DIM     lv_color_hex(0x8b98a8)
+#define COL_ACCENT  lv_color_hex(0x2f81f7)
+#define COL_OK      lv_color_hex(0x3fb950)
+#define COL_WARN    lv_color_hex(0xd29922)
+#define COL_BAD     lv_color_hex(0xf85149)
+
+#define SCR_W     320
+#define SCR_H     240
+#define STATUS_H  24
+#define CONTENT_H (SCR_H - STATUS_H)
+
+/* Font Awesome 5 icons added by tools/mkfonts.sh (UTF-8) */
+#define ICON_GRID      "\xEF\x80\x8A"   /* F00A */
+#define ICON_CLOCK     "\xEF\x80\x97"   /* F017 */
+#define ICON_CHART     "\xEF\x88\x81"   /* F201 */
+#define ICON_INFO      "\xEF\x81\x9A"   /* F05A */
+#define ICON_GLOBE     "\xEF\x82\xAC"   /* F0AC */
+#define ICON_MOON      "\xEF\x86\x86"   /* F186 */
+#define ICON_SUN       "\xEF\x86\x85"   /* F185 */
+#define ICON_COMPASS   "\xEF\x85\x8E"   /* F14E */
+#define ICON_GAUGE     "\xEF\x8F\xBD"   /* F3FD */
+#define ICON_PLUG      "\xEF\x87\xA6"   /* F1E6 */
+#define ICON_SLIDERS   "\xEF\x87\x9E"   /* F1DE */
+#define ICON_CHIP      "\xEF\x8B\x9B"   /* F2DB */
+#define ICON_NETWORK   "\xEF\x9B\xBF"   /* F6FF */
+#define ICON_COMMENT   "\xEF\x81\xB5"   /* F075 */
+#define ICON_PIN       "\xEF\x8F\x85"   /* F3C5 */
+#define ICON_SATELLITE "\xEF\x9E\xBF"   /* F7BF */
+#define ICON_LANGUAGE  "\xEF\x86\xAB"   /* F1AB */
+#define ICON_HOURGLASS "\xEF\x89\x94"   /* F254 */
+#define ICON_BELL      "\xEF\x83\xB3"   /* F0F3 */
+
+typedef struct app {
+    const char *icon;
+    const char *name;
+    uint32_t color;                       /* tile colour */
+    void (*build)(lv_obj_t *page);        /* page is CONTENT_H high, built on first open */
+    void (*tick)(void);                   /* every 500 ms while the app is on screen */
+    void (*show)(void);                   /* optional: brought on screen */
+} app_t;
+
+extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings;
+
+/* navigation */
+void ui_open(const app_t *a);
+void ui_go_home(void);
+lv_obj_t *ui_push_page(const char *title, void (*tick)(void));  /* temporary sub-page, deleted on back */
+void ui_back(void);
+int  ui_app_visible(const app_t *a);     /* app (or one of its sub-pages) on screen */
+void ui_power_menu(void);
+void ui_save_soon(int ms);
+
+/* widgets */
+lv_obj_t *ui_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color, const char *txt);
+lv_obj_t *ui_plain(lv_obj_t *parent);
+lv_obj_t *ui_card(lv_obj_t *parent, int w, int h);
+lv_obj_t *ui_list(lv_obj_t *page);                          /* full page, vertical scroll */
+lv_obj_t *ui_list_item(lv_obj_t *list, const char *icon, const char *txt, const char *value);
+lv_obj_t *ui_list_switch(lv_obj_t *list, const char *icon, const char *txt, int on, lv_event_cb_t cb);
+lv_obj_t *ui_list_slider(lv_obj_t *list, const char *icon, const char *txt, int min, int max, int v,
+                         lv_event_cb_t cb, lv_obj_t **val_label);
+lv_obj_t *ui_list_dropdown(lv_obj_t *list, const char *icon, const char *txt, const char *opts, int sel,
+                           lv_event_cb_t cb);
+lv_obj_t *ui_list_note(lv_obj_t *list, const char *txt);
+void ui_set_value(lv_obj_t *item, const char *fmt, ...);    /* right-hand text of a ui_list_item */
+
+/* shared actions (quick panel and settings) */
+void ui_set_backlight(int pct);
+void ui_set_volume(int pct);
+const char *ui_volume_icon(void);
+
+/* music state used by the desktop */
+const char *music_now_playing(void);     /* NULL when idle */
+void music_poll(void);                   /* autoplay, called every 200 ms */
+void music_sim_files(void);
+
+/* energy sampler, runs from boot */
+void energy_sample(void);
+
+#endif

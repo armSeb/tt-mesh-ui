@@ -1,0 +1,53 @@
+# Builds the ttsystem on every push; a tag vX.Y.Z publishes a GitHub release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "${GITHUB_REF_NAME#v}" > VERSION
+
+      - name: Pinned sources (cache)
+        uses: actions/cache@v4
+        with:
+          path: src
+          key: src-${{ hashFiles('scripts/fetch.sh') }}
+
+      - name: Build environment
+        run: docker build -t tt-mesh-ui-build docker/
+
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) -e HOME=/tmp \
+            -e SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) tt-mesh-ui-build make release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tt-mesh-ui
+          path: |
+            out/ttsystem
+            out/tt-mesh-ui-*.zip
+            out/SHA256SUMS
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/ttsystem
+            out/tt-mesh-ui-*.zip
+            out/SHA256SUMS

@@ -1,0 +1,170 @@
+#!/bin/sh
+# tt-mesh-ui fast boot: the LVGL system UI is the main (and only) application.
+# The UI starts right after /proc, /sys and the internal flash are mounted;
+# the SD card is mounted in the background and picked up by the UI when ready.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+fstype="vfat"
+mntopt="rw,exec,noatime,nodev,nosuid,utf8"     # UTF-8 file names
+devbase="/dev"
+
+mount -n -t proc none /proc
+mount -n -t sysfs none /sys
+mount -n -t devpts none /dev/pts
+mount -n -t ngffs mtd0 /mnt/flash          # touchscreen calibration + settings
+hwclock -s -u 2>/dev/null                  # system clock from the RTC (UTC), the GPS refines it
+
+# touchscreen calibration: done by tt-mesh-ui itself (factory values in /mnt/flash/sysfile/cal)
+
+# GPS Global Locate (gldetected=1): the chip is host-based, its navigation engine is
+# TomTom's closed gltt daemon. This system ships NO TomTom binary: gl_start()
+# extracts gltt from the unit's own firmware (internal memory) on first boot and
+# keeps it next to the settings. gltt writes NMEA into /var/run/gpspipe for the UI.
+# The UI turns the GPS off by creating /tmp/gps.off (and killing gltt).
+APPDIR=/mnt/sdcard/tt-mesh-ui
+gl_start() {
+  [ "`cat /proc/barcelona/gldetected 2>/dev/null`" = "1" ] || return 0
+  mkdir -p $APPDIR
+  L=$APPDIR/gl.log
+  echo "`date` gl_start" > $L
+  # previous name of this project kept gltt in /mnt/sdcard/opentom
+  [ -f $APPDIR/gltt ] || [ ! -f /mnt/sdcard/opentom/gltt ] || cp /mnt/sdcard/opentom/gltt $APPDIR/gltt
+  if [ ! -f $APPDIR/gltt ]; then
+    for t in /mnt/sdcard/ttsystem.orig /mnt/sdcard/ttsystem.tomtom /mnt/movinand/ttsystem.orig /mnt/movinand/ttsystem; do
+      if [ ! -f $t ]; then echo "absent: $t" >> $L; continue; fi
+      echo "essai: $t" >> $L
+      rm -rf /tmp/glx && mkdir -p /tmp/glx
+      ( cd /tmp/glx && /bin/tt-mesh-ui --ttbl-sec0 $t 2>>$L | gunzip 2>>$L | cpio -i -d bin/gltt ./bin/gltt >>$L 2>&1 )
+      g=`ls /tmp/glx/bin/gltt /tmp/glx/./bin/gltt 2>/dev/null | head -n 1`
+      if [ -n "$g" ] && [ -s "$g" ]; then
+        cp "$g" $APPDIR/gltt.tmp && mv $APPDIR/gltt.tmp $APPDIR/gltt && chmod 755 $APPDIR/gltt
+        echo "gltt extrait de $t" >> $L
+        break
+      fi
+      echo "pas de gltt dans $t" >> $L
+    done
+    rm -rf /tmp/glx
+    sync
+  fi
+  [ -f $APPDIR/gltt ] || { echo "gltt introuvable" >> $L; return 1; }
+  echo "lancement de gltt" >> $L
+  ln -sf `cat /proc/barcelona/gpsdev` /dev/gpsdata
+  mkdir -p /var/run/gl /var/log/gl
+  [ -p /var/run/gpspipe ] || mknod /var/run/gpspipe p
+  case "`cat /proc/barcelona/gpstype`" in
+    128) rf="-rftype HH_4L" ;;
+    129) rf="-rftype HH_4L_INT_ON" ;;
+    *)   rf="" ;;
+  esac
+  ( while true; do
+      if [ -f /tmp/gps.off ]; then sleep 2; continue; fi
+      /bin/sh -c "$APPDIR/gltt -baud 115200 -periodic 2000 -fix_start normal $rf" >/dev/null 2>&1
+      sleep 2
+    done ) &
+}
+
+do_mount_storage() {
+
+    # Start out assuming we don't have to reboot...
+    echo 0 > /proc/barcelona/rebootonsdremoval
+    cnt=""
+    for part in ${storagedevs}; do
+      #blkdev = ${part} without the pX for partition
+      blkdev=${part%p?}
+      if test "${#cnt}" = "0"; then
+        # first mount, is bootdisk
+	rm -f ${devbase}/sdcard
+        ln -s ${devbase}/${part} ${devbase}/sdcard
+
+	mntpt="/mnt/sdcard"
+
+        if test -e /sys/block/${blkdev}/device/scr; then
+          # We boot from SD, tell the kernel (for sd removal while sleeping)
+          echo 1 > /proc/barcelona/rebootonsdremoval
+        fi
+      elif test "${#cnt}" = "1"; then
+        # second mount, must be movinand
+        mntpt="/mnt/movinand"
+      else
+        mntpt="/mnt/storage${cnt}"
+      fi
+
+      # Now check if storage that we're mounting is a removable device, and
+      # if so, mount as 'sync'.
+      if test -e /sys/block/${blkdev}/device/scr; then
+        curmntopt="${mntopt},sync"
+    else
+        curmntopt="${mntopt}"
+      fi
+
+      # Now it is safe to do the mounting...
+      mkdir -p ${mntpt}
+      if mount -t ${fstype} -o ${curmntopt} ${devbase}/${part} ${mntpt}  >/dev/null 2>&1; then
+        echo "* Storage ${part} mounted on ${mntpt}"
+        cnt="${cnt}1"      
+      fi 
+    done
+
+    if test "${cnt}" != ""; then
+      mnt_ok="y"
+    fi
+}
+mount_storage() {
+  echo "* Detecting main storage partitions"
+
+  partitions=`sed -r "s/( )+/ /g" /proc/partitions | cut -s -d\  -f 5`
+  storagedevs=""
+
+    for part in ${partitions}; do
+    #blkdev = ${part} without the pX for partition
+    blkdev=${part%p?}
+    if test "${part#mmcblk}" != "${part}"; then
+      # Found SD/MMC, this could be our boot disk!
+      if test "${hw_bootdevice}" = ""; then
+        # Bootloader didn't give a CID, so assume this is the boot device
+        storagedevs="${part} ${storagedevs}"
+      elif test "`cat /sys/block/${blkdev}/device/cid`" = "${hw_bootdevice}"; then
+        # this was the boot device...
+        storagedevs="${part} ${storagedevs}"
+      else
+        # just storage device
+        storagedevs="${storagedevs} ${part}"
+        fi
+    elif test "${part#hd}" != "${part}"; then
+      # Found Harddisk, so must be boot disk (we ship no devices with HDD & other storage)
+      storagedevs="${part} ${storagedevs}"
+    elif test "${part#mtd}" != "${part}"; then
+      # Found Flash chip, we don't mount that here
+      storagedevs="${storagedevs}"
+    else
+      echo Ignoring unknown storage device ${part}...
+        fi
+  done
+
+  # Trim spaces from start/end
+  #NOTE: the space after # has intentionally been left blank ;)
+  storagedevs="${storagedevs# }"
+  storagedevs="${storagedevs% }"
+
+  if test "${storagedevs}" = ""; then
+    echo "* No storage detected"
+    unset storagedevs
+  else
+    mnt_ok="n"
+    do_mount_storage
+  fi
+}
+
+# SD card in the background (the MMC driver needs a moment to probe the cards)
+(
+  sleep 2
+  hw_bootdevice=`cat /proc/barcelona/bootdevice`
+  mount_storage
+  gl_start
+) >/dev/null 2>&1 &
+
+# Main UI, restarted if it ever dies
+while true; do
+  /bin/tt-mesh-ui >/dev/null 2>&1
+  sleep 1
+done

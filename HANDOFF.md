@@ -1,0 +1,129 @@
+# tt-mesh-ui — fichier de passation
+
+État au 15/12/2026, version **0.6.1**. Ce fichier sert à reprendre le projet dans une nouvelle
+conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
+
+## Le projet en bref
+
+Firmware libre pour **TomTom ONE 2nd Edition (4N00.005, carte « CORK »)** : un `ttsystem` complet
+(noyau + busybox + interface LVGL) compilé **entièrement depuis les sources**, sans aucun binaire
+TomTom distribué. Interface système façon montre/smartphone, cartes vectorielles OSM, et à terme un
+compagnon **MeshCore** (LoRa). Dépôt GitHub créé par Seb : `tt-mesh-ui` (pas encore poussé).
+
+Contraintes fixées par Seb :
+- **Aucun blob d'origine** dans ce qui est distribué. Seule exception tolérée : `gltt` (moteur GPS
+  Global Locate, fermé, sans alternative), **extrait au premier démarrage du firmware d'origine de
+  l'appareil** (`ttsystem.orig` sur la SD ou mémoire interne), jamais distribué.
+- Compilable et distribuable sans dépendre de personne ; releases binaires via GitHub Actions.
+- Fluide, ergonomique, optimisé (CPU au maximum pour les cartes).
+- Ne jamais écrire son adresse Gmail en clair dans quoi que ce soit de public (commits, docs).
+- Réponses en français.
+
+## Matériel (CORK)
+
+- Samsung **S3C2412** (ARM926EJ-S, ARMv5TEJ, sans FPU, ~200-266 MHz, cpufreq DVS), 32 Mo SDRAM
+  (K4M56163), NOR EON EN29LV (`/mnt/flash`, ngffs), écran 320×240 RGB565 `/dev/fb`, tactile `/dev/ts`.
+- Charge : **LTC3455** (vu sur la carte). Courant de charge = 1000 × V(PROG) / 2,49 kΩ, lu sur l'ADC
+  voie `ADC_CHRG` (`/dev/adc`, index 1). Pas de capteur de courant de décharge. Batterie 1100 mAh.
+- Codec WM8711 (`/dev/dsp`, `/dev/sound`), GPS **Global Locate** (gltt → FIFO `/var/run/gpspipe`),
+  Bluetooth **CSR BlueCore** (noyau : BC3 ; marquage à confirmer sous le blindage) sur ttySAC2
+  460800 bauds, horloge 26 MHz.
+- SD et mémoire interne partagent le lecteur : SD insérée = prioritaire au démarrage, interne invisible.
+- Noyau 2.6.13, **ABI OABI** : appels système `swi 0x900000+NR`.
+- Bouton On/Off : `/dev/hwstatus` ; notre patch noyau ajoute l'état temps réel (appui court/long).
+- Broches utiles (LoRa SPI envisagé) : GPG2 = FACTORY_TEST_POINT = **EINT10** (réveil possible),
+  GPH2/GPH3 = UART0 dock (TXD/RXD, via la mini-USB pour le TMC), GPG6/GPG7/GPG3 = SPI écran
+  (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
+  Pas de pastille identifiée avec certitude (BGA) : prévu un « chercheur de broches » (module qui
+  fait clignoter une broche à la fois).
+- Seb possède aussi un **ONE XL** (pas encore examiné : demander `/proc/barcelona/*` et photos).
+
+## Architecture
+
+```
+tt-mesh-ui/
+  Makefile            make (ttsystem), make release, make map PBF=..., make maprender, make install DEST=
+  VERSION             numéro affiché dans À propos (compilé dans app_settings.o)
+  scripts/fetch.sh    sources épinglées (noyau LeddaZ/opentom-kernel, busybox 1.22.1, LVGL 9.2, libxmp,
+                      toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
+  patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000)
+  config/             config noyau (OpenTom no_console), busybox, nœuds /dev
+  rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
+                      /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
+  app/                interface (binaire statique arm-none-eabi, newlib, appels OABI maison)
+    main.c            framebuffer, tactile (calibration d'usine), boucle ; options --sim, --render,
+                      --ttbl-sec0, --map-bench, --map-tile
+    ui.c              shell : barre d'état, bureau (horloge), grille d'apps, pile de vues, réglages
+                      rapides, menu Alimentation
+    app_gps.c (GPS + Satellites), app_map.c (Carte), app_music.c, app_energy.c, app_settings.c
+    hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
+    map/ttmap.c       moteur de rendu vectoriel (entiers, AA), partagé avec le PC
+    fonts/            générées par tools/mkfonts.sh (Montserrat + DejaVu + FontAwesome + Noto Emoji)
+  tools/mkmap/        mkmap.py (OSM .pbf → .ttm), classes.py, maprender.c (rendu PC)
+  tools/              mkttimage (signature TTBL), ttsystem_extract.py, mkinitramfs.py, shot.py, mkfonts.sh
+  .github/workflows/build.yml   build à chaque push, release sur tag vX.Y.Z
+```
+
+Réglages : `/mnt/flash/tt-mesh-ui.cfg` + copie `/mnt/sdcard/tt-mesh-ui/tt-mesh-ui.cfg`
+(reprise automatique des anciens `ttui.cfg` / dossier `opentom`). gltt et `gl.log` dans `tt-mesh-ui/`.
+Cartes : `.ttm` dans `tt-mesh-ui/maps/` ou à la racine de la SD (la première trouvée est ouverte).
+
+## Ce qui marche (validé par Seb sur l'appareil)
+
+Démarrage rapide depuis SD seule ; GPS (gltt extrait) qui règle l'heure ; lecture XM/MOD/S3M/IT
+fluide avec spectre/VU/vue tracker et navigation dans les dossiers ; veille écran, cpufreq, veille
+profonde (`mem`), redémarrage (`standby`) ; UI système 0.5/0.6 (bureau, barre d'état, grille,
+réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la grille cliquables.
+
+## À vérifier sur l'appareil (pas encore confirmé)
+
+- Appui court / long sur On/Off (patch noyau).
+- Montage SD avec l'option `utf8`.
+- Courant de charge lu sur l'ADC (voie 6 supposée être PROG sur CORK).
+- **App Carte 0.6.1** : déplacement au doigt, zoom, suivi GPS, bouton ⏱ (mesure).
+- **Temps de rendu réel** : bouton ⏱ dans Carte, ou `tt-mesh-ui --map-bench fichier.ttm 16 lon lat`.
+
+## Cartes vectorielles
+
+- `mkmap.py` : pbf → classes (classes.py), mer reconstruite depuis `natural=coastline` (pas besoin des
+  water polygons), projection Mercator, simplification par zoom, tuiles 256 px clippées en quadtree,
+  coordonnées int16 1/16 px en delta+varint, étiquettes placées et dédoublonnées sur PC (noms de rues
+  qui suivent la route), atlas de glyphes avec halo dans le fichier.
+- Format TTMAP v1 : en-tête 64 o (magic `TTMAP\1`, zmin, zmax, flags bit0 = mer hors boîte, boîte
+  des données), table des zooms, index trié (y, x) de 16 o par tuile, table de glyphes 16 o, bitmaps,
+  blobs de tuiles (couches : classe, type, nb, octets ; puis étiquettes : couleur, halo, police, glyphes).
+- `ttmap.c` : rasteriseur scanline non-zéro, 4 sous-lignes, couverture horizontale exacte 1/16 px,
+  union par classe ; traits = quads + disques (jointures/bouts), pointillés ; glyphes tournés en
+  bilinéaire ; zooms > zmax dessinés depuis zmax. Rendu ARM identique au bit près au rendu PC.
+- Test : Mayotte (`mayotte-261214.osm.pbf`, 11 Mo) → 19 Mo, 41 000 tuiles z9-17, 40 s.
+  Émulation ARM : ~19 ms/tuile en moyenne au z16 (non représentatif du vrai ARM9).
+- Pièges corrigés : ne jamais vider le tampon d'arêtes au milieu d'une forme ; garder les arêtes à
+  droite de la tuile (elles ferment les segments) ; les disques doivent être fermés (n divise 256).
+
+## Prochaines étapes (ordre proposé)
+
+1. Récupérer les temps réels (⏱) → optimiser : rendu dans un processus séparé (comme l'audio),
+   cache de tuiles plus grand, aperçu du zoom précédent agrandi pendant le rendu, boucle de
+   remplissage en assembleur ARMv5TE si elle domine, alléger les bâtiments au z15.
+2. App Carte : choix de la carte, thème nuit, rotation cap en haut, traces GPX, POI.
+3. Plus tard : moteur Navit (routage/recherche) derrière une interface LVGL (Navit = GPLv2 → tout
+   le projet en GPLv2 ; licence du dépôt encore à choisir par Seb).
+4. Bluetooth sans blob : BCSP + BCCMD (PSKEY baud/horloge 26 MHz/BD addr depuis /mnt/flash/sysfile/mac),
+   attache N_HCI (TIOCSETD 0x5423, N_HCI 15, HCIUARTSETPROTO 0x400455C8, BCSP 2), puis page de scan
+   (code prêt dans wip/bt.c de l'ancien espace de travail, à réécrire si perdu).
+5. LoRa / MeshCore : SX1262 en SPI direct (réveil sur DIO1 → EINT10 via patch de
+   `tomtomgo_before_sleep()`), ou nRF52840 compagnon en UART (GPH2/GPH3). Seb préfère SPI direct,
+   modules collés sur le blindage. D'abord le chercheur de broches.
+6. Pousser sur GitHub (identifiant Seb à demander, auteur anonymisé), choisir la licence.
+
+## Méthode de travail / tests
+
+- `make` (≈ 1 min 30 depuis zéro), `make release`, `make map PBF=...`.
+- Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
+  Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
+  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte.
+  La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
+- Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
+- LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).
+- Ne jamais écrire sur stdout dans le binaire (sortie de `--ttbl-sec0`) : `tt_puts` écrit sur stderr.
+- Extinction = `/sys/power/state` « mem », redémarrage = « standby » (reboot(2) laisse l'appareil mort).

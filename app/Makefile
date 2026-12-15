@@ -1,0 +1,65 @@
+# tt-mesh-ui - static OABI-compatible LVGL system UI for TomTom ONE (ARM9, kernel 2.6.13)
+# Built with a modern arm-none-eabi gcc (no libc at runtime, see tt_sys.h).
+CC      := arm-none-eabi-gcc
+STRIP   := arm-none-eabi-strip
+LVGL    ?= ../src/lvgl
+XMP     ?= ../src/libxmp
+BUILD   ?= ../build/app
+OUT     ?= $(BUILD)/tt-mesh-ui
+VERSION ?= $(shell cat ../VERSION 2>/dev/null || echo dev)
+DATE    := $(shell date -u -d @$${SOURCE_DATE_EPOCH:-$$(date +%s)} +%Y-%m-%d)
+
+ARCH    := -marm -march=armv4t -mtune=arm9tdmi -mfloat-abi=soft
+COMMON  := $(ARCH) -O2 -ffunction-sections -fdata-sections -fno-common
+CFLAGS  := $(COMMON) -Wall -Wno-unused-function -Wno-format-truncation \
+           -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE \
+           -DTT_VERSION='"$(VERSION)"' -DTT_BUILD_DATE='"$(DATE)"' -I. -I$(LVGL) -I$(XMP)/include
+XMPFLAGS:= $(COMMON) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -I$(XMP)/include -I$(XMP)/src
+LDFLAGS := $(ARCH) -nostartfiles -static -Wl,--gc-sections \
+           -Wl,-Ttext-segment=0x8000 -Wl,-z,max-page-size=4096 -Wl,--build-id=none
+
+XMP_SRC := $(addprefix $(XMP)/src/,virtual.c format.c period.c player.c read_event.c misc.c \
+           dataio.c lfo.c scan.c control.c filter.c effects.c flow.c mixer.c mix_all.c \
+           load_helpers.c load.c filetype.c hio.c smix.c memio.c rng.c win32.c \
+           loaders/common.c loaders/itsex.c loaders/sample.c loaders/xm_load.c \
+           loaders/mod_load.c loaders/s3m_load.c loaders/it_load.c)
+LV_SRC  := $(shell find $(LVGL)/src -name '*.c')
+APP     := main.c ui.c app_gps.c app_map.c app_music.c app_energy.c app_settings.c tz.c \
+           gps.c audio.c hw.c power.c tt_util.c map/ttmap.c $(wildcard fonts/*.c)
+OBJ     := $(BUILD)/start.o $(patsubst %.c,$(BUILD)/app/%.o,$(APP)) \
+           $(patsubst $(LVGL)/%.c,$(BUILD)/lvgl/%.o,$(LV_SRC)) \
+           $(patsubst $(XMP)/src/%.c,$(BUILD)/xmp/%.o,$(XMP_SRC))
+
+all: $(OUT)
+
+$(OUT): $(OBJ)
+	$(CC) $(LDFLAGS) -o $@.elf $(OBJ) -lm -lc -lgcc
+	$(STRIP) -o $@ $@.elf
+	python3 -I fixflags.py $@
+
+$(BUILD)/start.o: start.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ARCH) -c -o $@ $<
+
+# version and build date are compiled into the About page
+$(BUILD)/app/app_settings.o: ../VERSION
+
+# the map renderer uses the ARM926EJ-S's ARMv5TE instructions (faster multiplies)
+$(BUILD)/app/map/ttmap.o: CFLAGS += -march=armv5te -mtune=arm926ej-s -O3
+
+$(BUILD)/app/%.o: %.c $(wildcard *.h) $(wildcard map/*.h) lv_conf.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/lvgl/%.o: $(LVGL)/%.c lv_conf.h
+	@mkdir -p $(dir $@)
+	@$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/xmp/%.o: $(XMP)/src/%.c
+	@mkdir -p $(dir $@)
+	@$(CC) $(XMPFLAGS) -c -o $@ $<
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all clean

@@ -1,0 +1,29 @@
+diff -ru a/drivers/barcelona/gpio/gpio.c b/drivers/barcelona/gpio/gpio.c
+--- a/drivers/barcelona/gpio/gpio.c	2026-12-15 09:48:17.182843404 +0100
++++ b/drivers/barcelona/gpio/gpio.c	2026-12-15 09:48:17.204886266 +0100
+@@ -440,6 +440,13 @@
+ 		}
+ 	}
+ 
++	/* tt-mesh-ui: live button state, so user space can tell short and long presses */
++	gpio_hw_status.u8InputStatus |= ONOFF_HELD_SUPPORTED;
++	if (IO_GetInput(ON_OFF))
++		gpio_hw_status.u8InputStatus |= ONOFF_HELD_MASK;
++	else
++		gpio_hw_status.u8InputStatus &= ~ONOFF_HELD_MASK;
++
+ 	// Button pressed?
+ 	if (IO_GetInput(ON_OFF)) {
+ 		// Count down timer when button was released
+diff -ru a/include/barcelona/Barc_Gpio.h b/include/barcelona/Barc_Gpio.h
+--- a/include/barcelona/Barc_Gpio.h	2026-12-15 09:48:17.184813299 +0100
++++ b/include/barcelona/Barc_Gpio.h	2026-12-15 09:48:17.204680055 +0100
+@@ -44,6 +44,8 @@
+ #define DOCK_ONOFF_MASK              0x100
+ #define DOCK_FM_TRANSMITTER_MASK     0x200
+ #define DOCK_MAINPOWER_ONOFF         0x400
++#define ONOFF_HELD_SUPPORTED         0x4000	/* tt-mesh-ui: ONOFF_HELD_MASK is valid */
++#define ONOFF_HELD_MASK              0x8000	/* tt-mesh-ui: On/Off button is down now */
+ #define DOCK_IPOD_DETECT             0x800
+ #define DOCK_TMC_DETECT              0x1000
+ #define LOW_DC_VCC_DETECT            0x2000	/* Sample the LOW_DC_VCC line using GetInput() */

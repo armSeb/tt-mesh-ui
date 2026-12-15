@@ -1,0 +1,120 @@
+# tt-mesh-ui : builds a complete TomTom ONE ttsystem from source
+#
+#   make                         -> out/ttsystem   (kernel + busybox + tt-mesh-ui + rootfs, signed)
+#   make install DEST=/media/... -> copy to the mounted TomTom (backs up the old ttsystem)
+#
+# Everything is built from source: no TomTom binary is used or shipped.
+# (On Global Locate GPS units, /etc/rc fetches the closed GPS engine "gltt" from
+#  the unit's own firmware at first boot; see rootfs/etc/rc.)
+
+SRC      ?= src
+BUILD    ?= build
+OUT      ?= out
+
+TC       := $(abspath $(SRC))/gcc-3.3.4_glibc-2.3.2
+SYSROOT  := $(TC)/arm-linux/sys-root
+XPATH    := $(TC)/bin:$(PATH)
+KVER     := 2.6.13
+KMAKE    := PATH=$(XPATH) $(MAKE) -C $(BUILD)/kernel ARCH=arm CROSS_COMPILE=arm-linux- EXTRAVERSION=
+KMODS    := drivers/usb/gadget/s3c24xx_udc.ko drivers/usb/gadget/g_ether.ko
+LIBS     := ld-linux.so.2 libc.so.6 libcrypt.so.1 libm.so.6 libnss_files.so.2
+ROOTFS   := $(BUILD)/rootfs
+JOBS     ?= -j$(shell nproc)
+
+ZIMAGE   := $(BUILD)/kernel/arch/arm/boot/zImage
+BUSYBOX  := $(BUILD)/busybox/busybox
+TTUI     := $(BUILD)/app/tt-mesh-ui
+VERSION  := $(shell cat VERSION)
+MKTT     := $(BUILD)/tools/mkttimage
+
+all: $(OUT)/ttsystem
+
+# ------------------------------------------------------------------ sources
+$(SRC)/.fetched: scripts/fetch.sh
+	sh scripts/fetch.sh $(SRC)
+	touch $@
+fetch: $(SRC)/.fetched
+
+# ------------------------------------------------------------------- kernel
+$(BUILD)/kernel/.config: $(SRC)/.fetched config/kernel.config $(wildcard patches/kernel/*.patch)
+	rm -rf $(BUILD)/kernel && mkdir -p $(BUILD)
+	cp -a $(SRC)/kernel $(BUILD)/kernel && rm -rf $(BUILD)/kernel/.git
+	for p in patches/kernel/*.patch; do patch -d $(BUILD)/kernel -p1 < $$p || exit 1; done
+	cp config/kernel.config $@
+	yes '' | $(KMAKE) oldconfig >/dev/null
+
+$(ZIMAGE): $(BUILD)/kernel/.config
+	$(KMAKE) $(JOBS) zImage modules
+	@touch $@
+kernel: $(ZIMAGE)
+
+# ------------------------------------------------------------------ busybox
+$(BUSYBOX): $(SRC)/.fetched config/busybox.config
+	rm -rf $(BUILD)/busybox && mkdir -p $(BUILD)
+	cp -a $(SRC)/busybox $(BUILD)/busybox && rm -rf $(BUILD)/busybox/.git
+	cp config/busybox.config $(BUILD)/busybox/.config
+	yes '' | PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- oldconfig >/dev/null
+	PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- $(JOBS)
+busybox: $(BUSYBOX)
+
+# --------------------------------------------------------------------- ttui
+$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h)
+	$(MAKE) -C app $(JOBS) LVGL=$(abspath $(SRC))/lvgl XMP=$(abspath $(SRC))/libxmp BUILD=$(abspath $(BUILD))/app
+ttui: $(TTUI)
+
+# -------------------------------------------------------------------- tools
+$(MKTT): tools/mkttimage.c tools/md5.c tools/blowfish.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -w -o $@ $^
+
+# ------------------------------------------------------------------- rootfs
+$(BUILD)/initramfs.cpio.gz: $(ZIMAGE) $(BUSYBOX) $(TTUI) config/devices.list $(wildcard rootfs/etc/*)
+	rm -rf $(ROOTFS) && mkdir -p $(ROOTFS)/lib $(ROOTFS)/bin $(ROOTFS)/usr/sbin
+	PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- CONFIG_PREFIX=$(abspath $(ROOTFS)) install >/dev/null
+	cp -a rootfs/. $(ROOTFS)/
+	ln -sf etc/rc $(ROOTFS)/init
+	for l in $(LIBS); do cp -L $(SYSROOT)/lib/$$l $(ROOTFS)/lib/$$l; done
+	PATH=$(XPATH) arm-linux-strip --strip-unneeded $(ROOTFS)/lib/*.so* 2>/dev/null || true
+	for m in $(KMODS); do mkdir -p $(ROOTFS)/lib/modules/$(KVER)/kernel/$$(dirname $$m); \
+		cp $(BUILD)/kernel/$$m $(ROOTFS)/lib/modules/$(KVER)/kernel/$$m; done
+	install -m 755 $(TTUI) $(ROOTFS)/bin/tt-mesh-ui
+	python3 -I tools/mkinitramfs.py config/devices.list $(ROOTFS) $@
+
+$(OUT)/ttsystem: $(BUILD)/initramfs.cpio.gz $(ZIMAGE) $(MKTT)
+	@mkdir -p $(OUT)
+	$(MKTT) $(BUILD)/initramfs.cpio.gz $(ZIMAGE) > $@
+	cp $(TTUI) $(OUT)/ttn
+	@ls -l $(OUT)/ttsystem $(OUT)/ttn
+	@echo "== $(OUT)/ttsystem ready, tt-mesh-ui $(VERSION) ($(OUT)/ttn = the UI alone, to run it from an official ttsystem)"
+
+# release archive: ttsystem + ttn + README, for GitHub releases
+release: $(OUT)/ttsystem
+	rm -rf $(OUT)/tt-mesh-ui-$(VERSION) && mkdir -p $(OUT)/tt-mesh-ui-$(VERSION)
+	cp $(OUT)/ttsystem $(OUT)/ttn README.md $(OUT)/tt-mesh-ui-$(VERSION)/
+	cd $(OUT) && zip -qr tt-mesh-ui-$(VERSION).zip tt-mesh-ui-$(VERSION) && sha256sum ttsystem tt-mesh-ui-$(VERSION).zip > SHA256SUMS
+
+# -------------------------------------------------------------------- maps
+# make map PBF=region.osm.pbf  ->  out/<region>.ttm   (pip install osmium shapely pillow)
+map: $(SRC)/.fetched
+	@test -n "$(PBF)" || { echo "usage: make map PBF=region.osm.pbf"; exit 1; }
+	@mkdir -p $(OUT)
+	python3 tools/mkmap/mkmap.py --lvgl $(SRC)/lvgl $(PBF) $(OUT)/$(basename $(basename $(notdir $(PBF)))).ttm
+maprender: tools/mkmap/maprender.c app/map/ttmap.c app/map/ttmap.h
+	@mkdir -p $(BUILD)/tools
+	$(CC) -O2 -DTTMAP_HOST -Iapp/map -o $(BUILD)/tools/maprender tools/mkmap/maprender.c app/map/ttmap.c -lm
+
+# ------------------------------------------------------------------ install
+install: $(OUT)/ttsystem
+	@test -n "$(DEST)" && test -d "$(DEST)" || { echo "usage: make install DEST=/media/<user>/<TomTom>"; exit 1; }
+	@if [ -f "$(DEST)/ttsystem" ] && [ ! -f "$(DEST)/ttsystem.orig" ]; then \
+		cp "$(DEST)/ttsystem" "$(DEST)/ttsystem.orig"; echo "* backup: $(DEST)/ttsystem.orig"; fi
+	cp $(OUT)/ttsystem "$(DEST)/ttsystem"
+	sync
+	@echo "* installed: $(DEST)/ttsystem"
+
+clean:
+	rm -rf $(BUILD) $(OUT)
+distclean: clean
+	rm -rf $(SRC)
+
+.PHONY: all fetch kernel busybox ttui install release map maprender clean distclean
