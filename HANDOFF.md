@@ -114,7 +114,7 @@ Décision : pas d'assembleur pour l'instant.
 
 ## 0.6.6
 
-- 0.6.7 : décompresseur du noyau rendu muet (patch 0002), plus rien au boot sur UART0.
+- 0.6.7 : décompresseur du noyau rendu muet (patch 0002), UART0 silencieux au boot (validé par Seb).
 - UART0 (`/dev/ttySAC0`, TX = TP17) réservé par Seb à l'interface **MeshCore** (compagnon série) :
   rien ne doit y écrire. Le journal série de la 0.6.5 a été retiré ; journal de démarrage dans
   `/tmp/rc.log` (version, cmdline, réseau USB, SD, GPS). `/etc/version` écrit au build.
