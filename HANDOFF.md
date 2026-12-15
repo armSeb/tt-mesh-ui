@@ -102,6 +102,10 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
   union par classe ; traits = quads + disques (jointures/bouts), pointillés ; glyphes tournés en
   bilinéaire ; zooms > zmax dessinés depuis zmax. Rendu ARM identique au bit près au rendu PC.
 - Test : Mayotte (`mayotte-261214.osm.pbf`, 11 Mo) → 19 Mo, 41 000 tuiles z9-17, 40 s.
+- `mkmap.py --light` (pays entiers ; mémoire interne de 1 Go si le slot SD est retiré pour le module
+  MeshCore) : z16 max, sans bâtiments, surfaces mini ×4, contours de surfaces simplifiés à 1 px
+  (routes à 0,35), chemins gardés. Mayotte 19,2 → 5,9 Mo, z14 ~25 % plus rapide. Les z16-17 font 3/4
+  d'une carte complète ; les forêts dominent ensuite (37 %). Estimation France complète ≈ 8 Go.
   Émulation ARM : ~19 ms/tuile en moyenne au z16 (non représentatif du vrai ARM9).
 - Pièges corrigés : ne jamais vider le tampon d'arêtes au milieu d'une forme ; garder les arêtes à
   droite de la tuile (elles ferment les segments) ; les disques doivent être fermés (n divise 256).

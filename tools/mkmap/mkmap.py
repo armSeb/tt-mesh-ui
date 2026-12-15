@@ -10,7 +10,7 @@ All the heavy work happens here, once, so that the TomTom only reads and draws:
   * labels (places, street names following the road) placed and de-collided here,
     stored per tile as positioned glyphs; the glyph bitmaps (with halo) are in the file
 
-    mkmap.py region.osm.pbf out.ttm [--zmin 9] [--zmax 17]
+    mkmap.py region.osm.pbf out.ttm [--zmin 9] [--zmax 17] [--light]
     mkmap.py --header app/map/ttmap_classes.h
 """
 import sys, os, math, struct, argparse, time, collections
@@ -382,18 +382,23 @@ def encode_tile(items, labels, ox, oy):
 CLS_KIND = {c[0]: c[2] for c in CLASSES}
 CLS_MINZ = {c[0]: c[3] for c in CLASSES}
 CLS_MINAREA = {c[0]: c[4] for c in CLASSES}
+# --light: country-sized maps (no buildings, larger minimum areas, z16 max)
+DROP = set()
+AREA_MUL = 1.0
+AREA_SIMPLIFY = 0.35          # px; land use outlines can be coarser than roads
 
 
 def build_zoom(d, z, box, runs, tiles):
     s = 2.0 ** (z - ZB)
-    sel = np.array([CLS_MINZ[c] <= z for c in d.cls])
+    sel = np.array([CLS_MINZ[c] <= z and c not in DROP for c in d.cls])
     geoms = np.array(d.geoms, dtype=object)[sel]
     cls = np.array(d.cls)[sel]
     geoms = shapely.transform(geoms, lambda a: a * s)
-    geoms = shapely.simplify(geoms, 0.35, preserve_topology=True)
     kinds = np.array([CLS_KIND[c] for c in cls])
+    tol = np.where(kinds == AREA, AREA_SIMPLIFY, 0.35)
+    geoms = shapely.simplify(geoms, tol, preserve_topology=True)
     area = shapely.area(geoms)
-    minarea = np.array([CLS_MINAREA[c] for c in cls])
+    minarea = np.array([CLS_MINAREA[c] * AREA_MUL for c in cls])
     keep = (kinds == LINE) | (area >= minarea)
     lines = kinds == LINE
     keep &= ~(lines & (shapely.length(geoms) < 1.0))
@@ -495,10 +500,23 @@ def main():
     ap.add_argument("pbf", nargs="?")
     ap.add_argument("out", nargs="?")
     ap.add_argument("--zmin", type=int, default=9)
-    ap.add_argument("--zmax", type=int, default=17)
+    ap.add_argument("--zmax", type=int, default=None, help="default 17, 16 with --light")
+    ap.add_argument("--light", action="store_true",
+                    help="smaller map for large regions: no buildings, small areas dropped, z16 max "
+                         "(z17+ are drawn from the z16 vectors); paths and tracks are kept")
+    ap.add_argument("--area-mul", type=float, default=None, help="minimum area factor (default 1, 4 with --light)")
+    ap.add_argument("--area-simplify", type=float, default=None,
+                    help="simplification of areas, px (default 0.35, 1.0 with --light)")
     ap.add_argument("--lvgl", default=os.path.join(os.path.dirname(__file__), "../../src/lvgl"))
     ap.add_argument("--header")
     a = ap.parse_args()
+    global AREA_MUL, AREA_SIMPLIFY
+    if a.zmax is None:
+        a.zmax = 16 if a.light else 17
+    if a.light:
+        DROP.add(ID["BUILDING"])
+    AREA_MUL = a.area_mul if a.area_mul is not None else (4.0 if a.light else 1.0)
+    AREA_SIMPLIFY = a.area_simplify if a.area_simplify is not None else (1.0 if a.light else 0.35)
     if a.header:
         gen_header(a.header)
         return
