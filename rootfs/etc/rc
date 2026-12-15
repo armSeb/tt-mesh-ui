@@ -14,6 +14,21 @@ mount -n -t devpts none /dev/pts
 mount -n -t ngffs mtd0 /mnt/flash          # touchscreen calibration + settings
 hwclock -s -u 2>/dev/null                  # system clock from the RTC (UTC), the GPS refines it
 
+# USB network (Ethernet gadget + DHCP + telnet, TomTom at 192.168.2.10), on unless
+# the settings say usb_net=0: started here, before the UI and whatever the screen
+# does, so that a unit can be debugged without its display. The UI log is
+# /tmp/tt-mesh-ui.log (one line per restart in /tmp/tt-mesh-ui.restarts).
+usb_start() {
+  grep -q '^usb_net=0' /mnt/flash/tt-mesh-ui.cfg 2>/dev/null && return 0
+  K=/lib/modules/`uname -r`/kernel/drivers/usb/gadget
+  [ -f $K/g_ether.ko ] || return 0
+  insmod $K/s3c24xx_udc.ko && insmod $K/g_ether.ko || return 1
+  ifconfig usb0 192.168.2.10 netmask 255.255.255.0 up
+  udhcpd -f /etc/udhcpd.conf &
+  ( cd /tmp && /usr/sbin/telnetd -F ) &
+}
+usb_start >/dev/null 2>&1
+
 # touchscreen calibration: done by tt-mesh-ui itself (factory values in /mnt/flash/sysfile/cal)
 
 # GPS Global Locate (gldetected=1): the chip is host-based, its navigation engine is
@@ -163,8 +178,10 @@ mount_storage() {
   gl_start
 ) >/dev/null 2>&1 &
 
-# Main UI, restarted if it ever dies
+# Main UI, restarted if it ever dies (log kept small in /tmp)
 while true; do
-  /bin/tt-mesh-ui >/dev/null 2>&1
+  [ "`wc -c < /tmp/tt-mesh-ui.log 2>/dev/null || echo 0`" -lt 200000 ] || mv /tmp/tt-mesh-ui.log /tmp/tt-mesh-ui.log.1
+  /bin/tt-mesh-ui >/dev/null 2>>/tmp/tt-mesh-ui.log
+  echo "`date` exit $?" >> /tmp/tt-mesh-ui.restarts
   sleep 1
 done

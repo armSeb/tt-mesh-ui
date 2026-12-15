@@ -203,6 +203,7 @@ int hw_usb_available(void)
 void hw_usb_debug(int on)
 {
     if(!hw_usb_available()) return;
+    if(on && tt_file_exists("/sys/class/net/usb0")) return;   /* already up (/etc/rc at boot) */
     if(on)
         tt_system("K=/lib/modules/`uname -r`/kernel/drivers/usb/gadget;"
                   "insmod $K/s3c24xx_udc.ko; insmod $K/g_ether.ko; sleep 1;"

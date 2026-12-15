@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.3**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.6.4**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -105,6 +105,13 @@ réglages rapides, paramètres, à propos) ; signe ≈ corrigé ; tuiles de la g
 z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ; z12 : 70 ms moy.,
 132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
 Décision : pas d'assembleur pour l'instant.
+
+## Débogage sans écran 0.6.4
+
+- `/etc/rc` démarre le réseau USB (g_ether, udhcpd, telnetd) **avant** l'UI, sauf `usb_net=0` dans
+  `/mnt/flash/tt-mesh-ui.cfg` ; l'UI ne le relance pas si `/sys/class/net/usb0` existe.
+- stderr de l'UI dans `/tmp/tt-mesh-ui.log` (tourne à 200 Ko), redémarrages dans `/tmp/tt-mesh-ui.restarts`.
+- Sans `/dev/fb` utilisable, l'UI tourne sans écran (framebuffer en mémoire) au lieu de quitter.
 
 ## Réglages 0.6.3
 
