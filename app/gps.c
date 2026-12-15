@@ -161,6 +161,25 @@ static long to_coord(const char *s, const char *hemi)
     return v;
 }
 
+/*
+ * GPS week number rollover: old receivers count weeks on 10 bits and fall back
+ * 1024 weeks (19.6 years) once past their epoch. The XL's Broadcom BCM4750
+ * ("Barracuda", 2008) reports a 2007 date in 2026, so the clock was never set
+ * (year < 2020). Move such dates forward by 1024 weeks until they are recent.
+ */
+#define GPS_EPOCH_MIN  1577836800LL            /* 2020-01-01 00:00:00 UTC */
+#define GPS_ROLLOVER   (1024LL * 7 * 86400)
+static void fix_week_rollover(void)
+{
+    if(!gps.time_valid || gps.year >= 2020) return;
+    int64_t t = tz_tm_to_utc(gps.year, gps.mon, gps.day, gps.hh, gps.mm, gps.ss);
+    int k = 0;
+    while(t < GPS_EPOCH_MIN && k++ < 4) t += GPS_ROLLOVER;
+    tz_tm_t tm; tz_utc_to_tm(t, &tm);
+    gps.year = tm.year; gps.mon = tm.mon; gps.day = tm.day;
+    gps.week_rollover = k;
+}
+
 static void parse_sentence(char *s)
 {
     char *f[24];
@@ -186,6 +205,7 @@ static void parse_sentence(char *s)
             gps.mon = (f[9][2] - '0') * 10 + f[9][3] - '0';
             gps.year = 2000 + (f[9][4] - '0') * 10 + f[9][5] - '0';
             gps.date_valid = 1;
+            fix_week_rollover();
         }
     } else if(!strcmp(id, "GGA") && n >= 10) {
         gps.fix_quality = to_int(f[6]);
@@ -281,9 +301,14 @@ static void gl_poll(void)
         if(gps.valid) strcpy(gps.status, gps.fix_mode == 3 ? "position 3D (GL)" : "position 2D (GL)");
         else strcpy(gps.status, "GL : recherche des satellites…");
     } else {
-        /* show the last line of the boot-time log written by /etc/rc */
+        /* NMEA stopped after it had flowed: the daemon died (rc restarts it,
+         * see /tmp/gl.restarts) or it paused; else show the last line of the
+         * boot-time log written by /etc/rc */
         static uint32_t last_log;
-        if(now - last_log > 2000) {
+        if(gps.sentences) {
+            sprintf(gps.status, "GL : plus de trames depuis %u s (%s)",
+                    (unsigned)((now - gps.last_sentence_ms) / 1000), gl_name);
+        } else if(now - last_log > 2000) {
             char buf[512];
             last_log = now;
             if(tt_read_file(APP_DIR "/gl.log", buf, sizeof(buf)) > 0) {

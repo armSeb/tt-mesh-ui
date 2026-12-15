@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.3**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.4**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -138,7 +138,10 @@ Décision : pas d'assembleur pour l'instant.
 - 0.7.2 : rétroéclairage du XL par /sys/class/backlight/s3c (brightness 0-100, power 0/4) : sur
   Livorno le PWM est sur le timer 1, inversé, avec table ; /dev/pwm pilote le timer 0 (sans effet).
 - 0.7.3 : patch noyau 0004, FBIOBLANK (lcdoff) coupe BACKLIGHT_EN et s3c_bl ne le rallumait
-  jamais : écran noir après une veille sur le XL. Rallumé dans s3cbl_set_power(UNBLANK). Étude : /mnt/project-files/etudes/one-xl.md.
+  jamais : écran noir après une veille sur le XL. Rallumé dans s3cbl_set_power(UNBLANK).
+- 0.7.4 : le BCM4750 du XL renvoie une date antérieure de 1024 semaines (rollover GPS, 2007 en 2026) :
+  l'heure n'était jamais réglée (année < 2020). gps.c corrige la date. rc : /tmp/gl.restarts (départs
+  et codes de sortie du démon) ; l'écran GPS indique « plus de trames depuis N s » au lieu du log de boot. Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 
