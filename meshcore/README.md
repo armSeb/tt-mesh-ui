@@ -3,6 +3,12 @@
 Base : MeshCore (github.com/meshcore-dev/MeshCore) main 0ec9083 (10/12/2026, v1.19.0) + 0001-*.patch.
 Environnement : `ProMicro_companion_radio_serial` (variants/promicro).
 
+## Deux variantes
+- `ProMicro_companion_radio_serial` : UART + USB.
+- `ProMicro_companion_radio_serial_ble` : UART + USB + BLE (appli téléphone), code PIN 123456 sans écran
+  (modifiable dans l'appli). RAM 62 %. Toutes les interfaces reçoivent chaque trame : un seul client
+  à la fois en pratique (le téléphone pour configurer, puis le TomTom), sinon ils se volent les messages en attente.
+
 ## Flasher
 Double-appui sur RST (GND) : le lecteur NICENANO apparaît, y copier le .uf2.
 
