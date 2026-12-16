@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 16/12/2026, version **0.8.3**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 16/12/2026, version **0.8.4**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -154,6 +154,10 @@ Décision : pas d'assembleur pour l'instant.
 - 0.8.3 : la calibration du tactile est enregistrée dans `/mnt/flash/tt-mesh-ui.cal` (lue au démarrage)
   avec une copie `/mnt/sdcard/calib.txt` : la carte SD est montée en arrière-plan après le lancement de
   l'UI, donc avant elle n'était jamais relue au redémarrage. Un ancien calib.txt est repris sur la flash.
+- 0.8.4 : historique MeshCore (`tt-mesh-ui/meshcore/messages.txt`) : la radio n'est ouverte qu'une fois
+  la carte SD montée (ou après 25 s sans carte), l'historique est donc relu au démarrage et rien n'est écrit
+  sur le disque RAM sous le point de montage. Fichier ramené aux 400 derniers messages au-delà de 200 Ko.
+  Les messages relus n'ont pas de nombre de sauts (MC_HOPS_UNKNOWN).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 

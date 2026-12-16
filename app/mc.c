@@ -168,7 +168,15 @@ void mc_conv_read(const mc_conv_t *c)
     if(u && *u) { *u = 0; mc.gen++; }
 }
 
-/* history file: one message per line, tab separated, appended as they come */
+/* history file: one message per line, tab separated, appended as they come.
+ * It is on the SD card (internal memory on the XL), which the start-up script
+ * mounts in the background after the UI is running: the radio is opened only
+ * once the card is there (or after HIST_WAIT_MS without card), so the history
+ * is loaded first and nothing is written to the RAM disk under the mount
+ * point. Messages wait in the radio's offline queue meanwhile. */
+#define HIST_WAIT_MS 25000
+#define HIST_MAX_BYTES (200 * 1024)
+static int hist_ready;
 #define HIST_DIR  APP_DIR "/meshcore"
 #define HIST_FILE HIST_DIR "/messages.txt"
 
@@ -179,12 +187,8 @@ static void hist_clean(char *d, const char *s, int max)
     d[n] = 0;
 }
 
-static void hist_append(const mc_msg_t *m)
+static void hist_write(FILE *f, const mc_msg_t *m)
 {
-    if(sim) return;
-    FILE *f = fopen(HIST_FILE, "a");
-    if(!f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); f = fopen(HIST_FILE, "a"); }
-    if(!f) return;
     char from[40], text[MC_TEXT_MAX + 2];
     hist_clean(from, m->from, sizeof(from));
     hist_clean(text, m->text, sizeof(text));
@@ -194,6 +198,15 @@ static void hist_append(const mc_msg_t *m)
                 m->out, from, text);
     else
         fprintf(f, "%lu\tc\t%d\t%d\t%s\t%s\n", (unsigned long)m->ts, m->conv.chan, m->out, from, text);
+}
+
+static void hist_append(const mc_msg_t *m)
+{
+    if(sim || !hist_ready || !hw_sd_mounted()) return;
+    FILE *f = fopen(HIST_FILE, "a");
+    if(!f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); f = fopen(HIST_FILE, "a"); }
+    if(!f) return;
+    hist_write(f, m);
     fclose(f);
 }
 
@@ -254,8 +267,18 @@ static void hist_load(void)
         } else c.chan = atoi(fld[2]);
         mc_msg_t *m = msg_add(&c, strtoul(fld[0], 0, 10), atoi(fld[3]), fld[4], fld[5], -1);
         if(m->out) m->status = MC_ST_SENT;
+        m->hops = MC_HOPS_UNKNOWN;                 /* not kept in the file */
     }
+    long size = ftell(f);
     fclose(f);
+    if(size > HIST_MAX_BYTES) {                    /* keep only what the ring holds */
+        f = fopen(HIST_FILE ".tmp", "w");
+        if(!f) return;
+        for(int i = 0; i < mc.nmsgs; i++) hist_write(f, mc_msg_at(i));
+        int ok = fclose(f) == 0;
+        if(ok) tt_rename(HIST_FILE ".tmp", HIST_FILE);
+        else tt_unlink(HIST_FILE ".tmp");
+    }
 }
 
 /* ------------------------------------------------------------ command queue */
@@ -729,14 +752,28 @@ void mc_init(void)
     memset(&mc, 0, sizeof(mc));
     mc.batt_mv = -1;
     chan_iter = -1;
-    hist_load();
-    port_open();
+    hist_ready = 0;
+    snprintf(mc.status, sizeof(mc.status), "attente de la mémoire…");
 }
 
 void mc_poll(void)
 {
     if(sim) return;
     uint32_t now = tt_ms();
+    if(!hist_ready) {                              /* wait for the SD card, see HIST_WAIT_MS */
+        static uint32_t t0, last;
+        if(!t0) t0 = now | 1;
+        if(now - last < 500) return;
+        last = now;
+        int sd = hw_sd_mounted();
+        if(!sd && now - t0 < HIST_WAIT_MS) return;
+        hist_ready = 1;
+        if(sd) hist_load();
+        mc.gen++;
+        port_open();
+        open_retry = now;
+        return;
+    }
     if(fd < 0) {
         if(now - open_retry > 10000) { open_retry = now; port_open(); }
         return;
@@ -792,6 +829,8 @@ int mc_sim_dev(void)
 {
     if(tt_read_file("/tmp/mc-sim-dev", dev, sizeof(dev)) <= 0) { strcpy(dev, MC_DEV); return 0; }
     if(fd >= 0) tt_close(fd);
+    hist_ready = 1;
+    if(hw_sd_mounted()) hist_load();
     port_open();
     return fd >= 0;
 }

@@ -27,6 +27,8 @@
 #define MC_T_ROOM     3
 #define MC_T_SENSOR   4
 
+#define MC_HOPS_UNKNOWN 0xFE   /* mc_msg_t.hops of a message read back from the history */
+
 typedef struct {
     uint8_t  key[32];
     uint8_t  type;

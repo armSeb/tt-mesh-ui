@@ -341,6 +341,7 @@ static void meta_txt(char *b, int n, const mc_msg_t *m)
         if(m->flood && m->status != MC_ST_FAILED) strncat(x, " · flood", sizeof(x) - strlen(x) - 1);
         snprintf(b, n, "%s%s%s", t, status_txt(m), x);
     } else if(m->out) snprintf(b, n, "%s%s", t, status_txt(m));
+    else if(m->hops == MC_HOPS_UNKNOWN) snprintf(b, n, "%s", t);
     else if(m->snr4) snprintf(b, n, "%s · %s · SNR %d", t, msg_hops_txt(m->hops), m->snr4 / 4);
     else snprintf(b, n, "%s · %s", t, msg_hops_txt(m->hops));
 }
