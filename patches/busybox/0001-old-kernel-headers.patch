@@ -1,0 +1,129 @@
+diff --git a/miscutils/ionice.c b/miscutils/ionice.c
+index bd30060..83cbf69 100644
+--- a/miscutils/ionice.c
++++ b/miscutils/ionice.c
+@@ -17,6 +17,10 @@
+ #include <sys/syscall.h>
+ #include <asm/unistd.h>
+ #include "libbb.h"
++#ifndef SYS_ioprio_set
++# define SYS_ioprio_set (__NR_SYSCALL_BASE + 314)
++# define SYS_ioprio_get (__NR_SYSCALL_BASE + 315)
++#endif
+ 
+ static int ioprio_set(int which, int who, int ioprio)
+ {
+diff --git a/miscutils/readahead.c b/miscutils/readahead.c
+index e22aaa4..c4c2efd 100644
+--- a/miscutils/readahead.c
++++ b/miscutils/readahead.c
+@@ -16,6 +16,8 @@
+ //usage:       "Preload FILEs to RAM"
+ 
+ #include "libbb.h"
++/* glibc 2.3.2 has readahead() but no prototype: without one the 64-bit offset is passed wrong */
++extern ssize_t readahead(int fd, off64_t offset, size_t count);
+ 
+ int readahead_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
+ int readahead_main(int argc UNUSED_PARAM, char **argv)
+diff --git a/networking/interface.c b/networking/interface.c
+index bf7d2b1..dbe1bc9 100644
+--- a/networking/interface.c
++++ b/networking/interface.c
+@@ -35,6 +35,9 @@
+ #include "inet_common.h"
+ #include <net/if.h>
+ #include <net/if_arp.h>
++#ifndef ARPHRD_INFINIBAND
++# define ARPHRD_INFINIBAND 32
++#endif
+ #ifdef HAVE_NET_ETHERNET_H
+ # include <net/ethernet.h>
+ #endif
+diff --git a/networking/libiproute/iplink.c b/networking/libiproute/iplink.c
+index 286e59e..53b280c 100644
+--- a/networking/libiproute/iplink.c
++++ b/networking/libiproute/iplink.c
+@@ -32,6 +32,13 @@
+ # define IFLA_LINKINFO 18
+ # define IFLA_INFO_KIND 1
+ #endif
++/* old kernel headers (2.6.13): no VLAN netlink attributes */
++#ifndef IFLA_INFO_DATA
++# define IFLA_INFO_DATA 2
++# define IFLA_VLAN_ID 1
++# define IFLA_VLAN_FLAGS 2
++struct ifla_vlan_flags { uint32_t flags; uint32_t mask; };
++#endif
+ 
+ /* taken from linux/sockios.h */
+ #define SIOCSIFNAME  0x8923  /* set interface name */
+diff --git a/networking/nbd-client.c b/networking/nbd-client.c
+index cadda52..dab43a9 100644
+--- a/networking/nbd-client.c
++++ b/networking/nbd-client.c
+@@ -5,7 +5,8 @@
+  */
+ #include "libbb.h"
+ #include <netinet/tcp.h>
+-#include <linux/fs.h>
++/* old linux/fs.h (2.6.13) clashes with glibc's struct statfs */
++#include <sys/mount.h>
+ 
+ //applet:IF_NBDCLIENT(APPLET_ODDNAME(nbd-client, nbdclient, BB_DIR_USR_SBIN, BB_SUID_DROP, nbdclient))
+ 
+diff --git a/networking/udhcp/dhcpc.c b/networking/udhcp/dhcpc.c
+index 8dee916..80827e7 100644
+--- a/networking/udhcp/dhcpc.c
++++ b/networking/udhcp/dhcpc.c
+@@ -26,8 +26,15 @@
+ #include "dhcpc.h"
+ 
+ #include <netinet/if_ether.h>
++#include <linux/types.h>
+ #include <linux/filter.h>
+ #include <linux/if_packet.h>
++/* old kernel headers (2.6.13): no PACKET_AUXDATA (the kernel just refuses it) */
++#ifndef PACKET_AUXDATA
++# define PACKET_AUXDATA 8
++# define TP_STATUS_CSUMNOTREADY 0x8
++struct tpacket_auxdata { uint32_t tp_status; uint32_t tp_len; uint32_t tp_snaplen; uint16_t tp_mac; uint16_t tp_net; };
++#endif
+ 
+ /* "struct client_config_t client_config" is in bb_common_bufsiz1 */
+ 
+diff --git a/util-linux/blockdev.c b/util-linux/blockdev.c
+index e25e529..62663d3 100644
+--- a/util-linux/blockdev.c
++++ b/util-linux/blockdev.c
+@@ -33,7 +33,15 @@
+ 
+ 
+ #include "libbb.h"
+-#include <linux/fs.h>
++/* old linux/fs.h (2.6.13) clashes with glibc's struct statfs: same numbers as that kernel
++ * (its _IOR(..., sizeof(x)) encodes a 4-byte size) */
++#include <sys/mount.h>
++#ifndef BLKSSZGET
++# define BLKSSZGET    _IO(0x12, 104)
++# define BLKBSZGET    _IOR(0x12, 112, size_t)
++# define BLKBSZSET    _IOW(0x12, 113, size_t)
++# define BLKGETSIZE64 _IOR(0x12, 114, size_t)
++#endif
+ 
+ enum {
+ 	ARG_NONE   = 0,
+diff --git a/util-linux/mkfs_ext2.c b/util-linux/mkfs_ext2.c
+index 3258d7e..a7c456d 100644
+--- a/util-linux/mkfs_ext2.c
++++ b/util-linux/mkfs_ext2.c
+@@ -47,7 +47,8 @@
+ /* //usage:  "\n	-v		Verbose" */
+ 
+ #include "libbb.h"
+-#include <linux/fs.h>
++/* old linux/fs.h (2.6.13) clashes with glibc's struct statfs */
++#include <sys/mount.h>
+ #include "bb_e2fs_defs.h"
+ 
+ #define ENABLE_FEATURE_MKFS_EXT2_RESERVED_GDT 0
