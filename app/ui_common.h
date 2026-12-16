@@ -55,6 +55,14 @@ extern int ui_scr_w, ui_scr_h;          /* set from the framebuffer before ui_in
 #define ICON_LANGUAGE  "\xEF\x86\xAB"   /* F1AB */
 #define ICON_HOURGLASS "\xEF\x89\x94"   /* F254 */
 #define ICON_BELL      "\xEF\x83\xB3"   /* F0F3 */
+#define ICON_SEND      "\xEF\x87\x98"   /* F1D8 paper plane */
+#define ICON_USER      "\xEF\x80\x87"   /* F007 */
+#define ICON_TOWER     "\xEF\x94\x99"   /* F519 broadcast tower */
+#define ICON_HASH      "\xEF\x8A\x92"   /* F292 */
+#define ICON_COMMENTS  "\xEF\x82\x86"   /* F086 */
+#define ICON_CHECK2    "\xEF\x95\xA0"   /* F560 check double */
+#define ICON_USERS     "\xEF\x83\x80"   /* F0C0 */
+#define ICON_DOTS      "\xEF\x92\xAD"   /* F4AD comment dots */
 
 typedef struct app {
     const char *icon;
@@ -65,7 +73,7 @@ typedef struct app {
     void (*show)(void);                   /* optional: brought on screen */
 } app_t;
 
-extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings;
+extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh;
 
 /* navigation */
 void ui_open(const app_t *a);
@@ -73,6 +81,8 @@ void ui_go_home(void);
 lv_obj_t *ui_push_page(const char *title, void (*tick)(void));  /* temporary sub-page, deleted on back */
 void ui_back(void);
 int  ui_app_visible(const app_t *a);     /* app (or one of its sub-pages) on screen */
+void ui_retitle(void);                   /* refresh the status bar title of the top page */
+int  mesh_unread(void);                  /* unread MeshCore messages (status bar) */
 void ui_power_menu(void);
 void ui_save_soon(int ms);
 

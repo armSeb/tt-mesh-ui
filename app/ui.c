@@ -199,9 +199,9 @@ static lv_obj_t *content, *desk, *grid;
 
 int ui_scr_w = 320, ui_scr_h = 240;
 
-static lv_obj_t *st_back, *st_title, *st_time, *st_right, *st_vol, *st_bt, *st_gps, *st_bat;
+static lv_obj_t *st_back, *st_title, *st_time, *st_right, *st_vol, *st_bt, *st_gps, *st_bat, *st_mesh;
 
-static const app_t *apps[] = { &app_gps, &app_map, &app_sat, &app_music, &app_energy, &app_settings };
+static const app_t *apps[] = { &app_mesh, &app_map, &app_gps, &app_sat, &app_music, &app_energy, &app_settings };
 #define NAPPS (int)(sizeof(apps) / sizeof(apps[0]))
 static lv_obj_t *app_pages[NAPPS];
 
@@ -285,6 +285,11 @@ lv_obj_t *ui_push_page(const char *title, void (*tick)(void))
 
 int ui_app_visible(const app_t *a) { return nvs && vs[nvs - 1].app == a; }
 
+void ui_retitle(void)                    /* the top page's title text changed */
+{
+    if(nvs > 1) lv_label_set_text_fmt(st_title, LV_SYMBOL_LEFT "  %s", vs[nvs - 1].title);
+}
+
 /* ----------------------------------------------------------- status bar */
 
 static void quick_open(lv_event_t *e);
@@ -337,6 +342,8 @@ static void build_status(lv_obj_t *scr)
     st_time = ui_label(st_right, &tt_font_14, COL_TEXT, "--:--");
     lv_obj_add_flag(st_time, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(st_time, home_cb, LV_EVENT_CLICKED, NULL);   /* the time = home */
+    st_mesh = ui_label(st_right, &tt_font_14, COL_ACCENT, "");      /* unread MeshCore messages */
+    lv_obj_add_flag(st_mesh, LV_OBJ_FLAG_HIDDEN);
     st_vol = ui_label(st_right, &tt_font_14, COL_DIM, "");
     st_bt = ui_label(st_right, &tt_font_14, COL_ACCENT, LV_SYMBOL_BLUETOOTH);
     st_gps = ui_label(st_right, &tt_font_14, COL_DIM, LV_SYMBOL_GPS);
@@ -357,6 +364,13 @@ static void update_status(void)
     char b[48];
     fmt_time(b); set_text(st_time, b);
     set_text(st_vol, ui_volume_icon());
+
+    int unread = mesh_unread();
+    if(unread) {
+        sprintf(b, ICON_COMMENT " %d", unread);
+        set_text(st_mesh, b);
+        lv_obj_remove_flag(st_mesh, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(st_mesh, LV_OBJ_FLAG_HIDDEN);
 
     if(settings.bt_on && hw_bt_present()) lv_obj_remove_flag(st_bt, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(st_bt, LV_OBJ_FLAG_HIDDEN);
@@ -764,5 +778,6 @@ void ui_sim(int view)
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
     case 15: { extern void calib_start(void); calib_start(); break; }
+    case 16: case 17: case 18: case 19: case 20: case 21: case 22: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }
 }

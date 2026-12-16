@@ -7,6 +7,7 @@
 #include "tt_sys.h"
 #include "ui.h"
 #include "gps.h"
+#include "mc.h"
 #include "audio.h"
 #include "hw.h"
 #include "power.h"
@@ -377,10 +378,12 @@ int main(int argc, char **argv)
     hw_backlight_set(settings.backlight);
     audio_set_volume(settings.volume);
     gps_init();
+    mc_init();
     if(!settings.gps_on) hw_gps_enable(0);
     if(sim_mode) {
         gps_feed(sim_nmea, strlen(sim_nmea));
         extern int64_t tz_sim_time; tz_sim_time = 1797327312LL;   /* 2026-12-15 09:35:12 UTC */
+        if(!mc_sim_dev()) mc_sim();   /* /tmp/mc-sim-dev names a pty: talk to tools/fake_radio.py */
     }
 
     extern int ui_scr_w, ui_scr_h;
@@ -408,9 +411,10 @@ int main(int argc, char **argv)
     if(sim_mode) {
         ui_sim(sim_tab);
         ui_set_vis_mode(sim_vis);
-        uint32_t t0 = tt_ms();
-        while(tt_ms() - t0 < 3500) {
+        uint32_t t0 = tt_ms(), sim_ms = tt_file_exists("/tmp/mc-sim-dev") ? 6000 : 3500;
+        while(tt_ms() - t0 < sim_ms) {
             audio_sim_step();
+            mc_poll();
             lv_timer_handler();
             tt_sleep_ms(5);
         }
@@ -420,6 +424,7 @@ int main(int argc, char **argv)
 
     for(;;) {
         gps_poll();
+        mc_poll();
         pm_tick();
         uint32_t idle = lv_timer_handler();
         if(pm_screen_off()) idle = 50;          /* dark: slow loop, low CPU */
