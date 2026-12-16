@@ -31,7 +31,7 @@ typedef struct {
     uint8_t  key[32];
     uint8_t  type;
     uint8_t  flags;
-    int8_t   path_len;        /* -1 = unknown (flood) */
+    uint8_t  path_len;        /* MeshCore encoding: bits 0-5 hops, 6-7 hash size-1; 0xFF = unknown (flood) */
     char     name[33];
     uint32_t last_advert;     /* sender's clock, seconds */
     int32_t  lat, lon;        /* 1e-6 degrees, 0 = none */

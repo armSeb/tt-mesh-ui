@@ -345,7 +345,7 @@ static mc_contact_t *contact_upsert(const uint8_t *f, int len)    /* f = frame a
         memset(c, 0, sizeof(*c));
         memcpy(c->key, f, 32);
     }
-    c->type = f[32]; c->flags = f[33]; c->path_len = (int8_t)f[34];
+    c->type = f[32]; c->flags = f[33]; c->path_len = f[34];
     strz(c->name, f + 99, 32);
     c->last_advert = rd32(f + 131);
     c->lat = (int32_t)rd32(f + 135); c->lon = (int32_t)rd32(f + 139);
@@ -528,7 +528,7 @@ static void on_frame(const uint8_t *f, int len)
         else if(cmd == CMD_SET_OTHER_PARAMS) { mc.loc_policy = cur.d[3]; mc.gen++; }
         else if(cmd == CMD_RESET_PATH) {
             for(int i = 0; i < mc.ncontacts; i++)
-                if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) { mc.contacts[i].path_len = -1; mc.gen++; }
+                if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) { mc.contacts[i].path_len = 0xFF; mc.gen++; }
         } else if(cmd == CMD_REMOVE_CONTACT) {
             for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) {
                 memmove(&mc.contacts[i], &mc.contacts[i + 1], sizeof(mc.contacts[0]) * (mc.ncontacts - i - 1));
@@ -636,7 +636,7 @@ static void dm_retries(void)
         m->attempt++;
         if(m->attempt == MC_DM_TRIES - 1) {               /* path probably broken: flood the last one */
             mc_contact_t *ct = mc_contact_by_prefix(m->conv.key);
-            if(ct && ct->path_len >= 0) mc_reset_path(ct->key);
+            if(ct && ct->path_len != 0xFF) mc_reset_path(ct->key);
         }
         m->status = MC_ST_SENDING;
         if(!dm_push(m)) m->status = MC_ST_FAILED;
@@ -849,16 +849,16 @@ void mc_sim(void)
     on_frame(s, 67);
     uint32_t t = 1797327312u;
     sim_contact("Relais Mont-de-Marsan", MC_T_REPEATER, 0, 0x10, 43890000, -500000, t - 600);
-    sim_contact("Répéteur Dax", MC_T_REPEATER, 2, 0x20, 43710000, -1050000, t - 7200);
+    sim_contact("Répéteur Dax", MC_T_REPEATER, 0x42, 0x20, 43710000, -1050000, t - 7200);
     sim_contact("Alice", MC_T_CHAT, 1, 0x30, 0, 0, t - 300);
     sim_contact("Bob 📡", MC_T_CHAT, -1, 0x40, 44000000, -600000, t - 90000);
-    sim_contact("Salon Landes", MC_T_ROOM, 3, 0x50, 0, 0, t - 3600);
+    sim_contact("Salon Landes", MC_T_ROOM, 0x43, 0x50, 0, 0, t - 3600);
     f[0] = RESP_END_OF_CONTACTS; on_frame(f, 5);
     sim_chan(0, "Public");
     sim_chan(1, "#landes");
     sim_chan(2, "#test");
-    sim_cmsg(0, t - 3000, 3, "Alice: Bonjour à tous, quelqu'un reçoit depuis Dax ?");
-    sim_cmsg(0, t - 2900, 1, "Bob 📡: Oui, 2 sauts via le relais, signal correct");
+    sim_cmsg(0, t - 3000, 0x43, "Alice: Bonjour à tous, quelqu'un reçoit depuis Dax ?");
+    sim_cmsg(0, t - 2900, 0x42, "Bob 📡: Oui, 2 sauts via le relais, signal correct");
     sim_cmsg(0, t - 1200, 0xFF, "Carole: Test depuis la côte, à plus tard");
     sim_cmsg(1, t - 600, 2, "Alice: Rendez-vous samedi au marché ?");
     mc_conv_t c = { 0, 0, { 0 } };

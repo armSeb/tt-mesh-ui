@@ -71,14 +71,25 @@ static void fmt_time(char *d, int n, uint32_t t, int with_day)
     else snprintf(d, n, "%02d/%02d", tm.day, tm.mon);
 }
 
-static const char *hops_txt(int path_len)
+/* MeshCore path length byte: bits 0-5 = number of hops, bits 6-7 = hash size - 1
+   (1, 2 or 3 bytes per repeater). 0xFF = no path: flood for a contact,
+   routed (direct) delivery for a received message. */
+#define MC_PATH_NONE 0xFF
+static int path_hops(int v) { return v & 63; }
+static int path_hsz(int v)  { return (v >> 6) + 1; }
+
+static const char *hops_txt_ex(int v, const char *none, int with_size)
 {
-    static char b[24];
-    if(path_len < 0 || path_len == 0xFF) return "flood";
-    if(path_len == 0) return "direct";
-    snprintf(b, sizeof(b), "%d saut%s", path_len, path_len > 1 ? "s" : "");
+    static char b[40];
+    if(v < 0 || v == MC_PATH_NONE) return none;
+    int h = path_hops(v);
+    if(h == 0) return "direct";
+    int n = snprintf(b, sizeof(b), "%d saut%s", h, h > 1 ? "s" : "");
+    if(with_size && path_hsz(v) > 1) snprintf(b + n, sizeof(b) - n, " · hash %d o", path_hsz(v));
     return b;
 }
+static const char *hops_txt(int v)     { return hops_txt_ex(v, "flood", 0); }
+static const char *msg_hops_txt(int v) { return hops_txt_ex(v, "routé", 0); }
 
 static void toast(const char *txt)
 {
@@ -330,8 +341,8 @@ static void meta_txt(char *b, int n, const mc_msg_t *m)
         if(m->flood && m->status != MC_ST_FAILED) strncat(x, " · flood", sizeof(x) - strlen(x) - 1);
         snprintf(b, n, "%s%s%s", t, status_txt(m), x);
     } else if(m->out) snprintf(b, n, "%s%s", t, status_txt(m));
-    else if(m->snr4) snprintf(b, n, "%s · %s · SNR %d", t, hops_txt(m->hops), m->snr4 / 4);
-    else snprintf(b, n, "%s · %s", t, hops_txt(m->hops));
+    else if(m->snr4) snprintf(b, n, "%s · %s · SNR %d", t, msg_hops_txt(m->hops), m->snr4 / 4);
+    else snprintf(b, n, "%s · %s", t, msg_hops_txt(m->hops));
 }
 
 static void ch_day_sep(uint32_t ts)
@@ -601,7 +612,7 @@ static void open_details(mc_contact_t *ct)
                  "Type", type_name(ct->type));
     fmt_ago(b, sizeof(b), ct->heard > ct->last_advert ? ct->heard : ct->last_advert);
     ui_list_item(l, ICON_CLOCK, "Dernière annonce", b[0] ? b : "—");
-    ui_list_item(l, ICON_NETWORK, "Chemin", hops_txt(ct->path_len));
+    ui_list_item(l, ICON_NETWORK, "Chemin", hops_txt_ex(ct->path_len, "inconnu (flood)", 1));
     if(ct->lat || ct->lon) {
         snprintf(b, sizeof(b), "%.5f, %.5f", ct->lat / 1e6, ct->lon / 1e6);
         ui_list_item(l, ICON_PIN, "Position", b);

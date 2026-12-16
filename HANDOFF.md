@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 16/12/2026, version **0.8.1**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 16/12/2026, version **0.8.2**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -149,6 +149,8 @@ Décision : pas d'assembleur pour l'instant.
   déplacement), puissance, PIN BLE, redémarrage, resynchro. Fiche d'un nœud : distance/cap, réinitialiser
   le chemin, supprimer. Heure : sans GPS ni horloge valide, l'heure de la radio (GET_DEVICE_TIME) règle
   le TomTom ; avec le GPS, l'heure part vers la radio toutes les 30 min.
+- 0.8.2 : longueur de chemin MeshCore décodée (bits 0-5 = sauts, bits 6-7 = taille du hash - 1, 0xFF =
+  aucun chemin) : nombre de sauts juste en hash 2/3 octets ; la fiche du nœud montre la taille du hash.
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
