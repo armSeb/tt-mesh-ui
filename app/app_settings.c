@@ -43,6 +43,18 @@ static void disp_tick(void)
     if(lx >= 0) ui_set_value(x1, "%d", lx); else ui_set_value(x1, "absent");
 }
 
+extern void calib_start(void);
+extern void calib_reset(void);
+extern int  calib_custom(void);
+static void calib_cb(lv_event_t *e) { (void)e; calib_start(); }
+static void calib_reset_cb(lv_event_t *e)
+{
+    calib_reset();
+    lv_obj_t *it = lv_event_get_target(e);
+    lv_obj_add_state(it, LV_STATE_DISABLED);
+    ui_set_value(it, "fait");
+}
+
 static void page_display(lv_event_t *e)
 {
     (void)e;
@@ -51,6 +63,14 @@ static void page_display(lv_event_t *e)
     ui_list_slider(l, ICON_SUN, "Luminosité", 5, 100, settings.backlight, bl_cb, &v);
     lv_label_set_text_fmt(v, "%d %%", settings.backlight);
     x1 = ui_list_item(l, LV_SYMBOL_EYE_OPEN, "Capteur de lumière", "");
+    lv_obj_t *c = ui_list_item(l, ICON_PIN, "Calibrer le tactile", calib_custom() ? "personnalisé" : "usine");
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(c, calib_cb, LV_EVENT_CLICKED, NULL);
+    if(calib_custom()) {
+        c = ui_list_item(l, LV_SYMBOL_REFRESH, "Revenir au réglage d'usine", "");
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(c, calib_reset_cb, LV_EVENT_CLICKED, NULL);
+    }
     ui_list_note(l, "Le réglage de luminosité est aussi accessible en touchant les icônes de la barre d'état.");
     disp_tick();
 }

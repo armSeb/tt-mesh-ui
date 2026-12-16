@@ -110,6 +110,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px)
  */
 #define TS_GET_CAL     0x802C660A   /* _IOR('f', 10, MATRIX) */
 #define TS_SET_CAL     0x402C660B   /* _IOW('f', 11, MATRIX) */
+#define TS_SET_RAW_ON  0x0000660E   /* _IO('f', 14) */
 #define TS_SET_RAW_OFF 0x0000660F   /* _IO('f', 15) */
 
 typedef struct { uint16_t pressure, x, y, pad; } ts_event_t;
@@ -162,10 +163,47 @@ static void ts_init(void)
     tt_ioctl(ts_fd, TS_SET_RAW_OFF, 0);
 }
 
+/* touchscreen calibration tool (calib.c): raw samples go to the hook, not to LVGL */
+void (*ts_raw_hook)(int pressed, int x, int y);
+
+int ts_raw_mode(int on)
+{
+    if(ts_fd < 0) return -1;
+    return tt_ioctl(ts_fd, on ? TS_SET_RAW_ON : TS_SET_RAW_OFF, 0);
+}
+
+int ts_get_bounds(int *b)          /* xMin, xMax, yMin, yMax */
+{
+    ts_matrix_t m;
+    if(ts_fd < 0 || tt_ioctl(ts_fd, TS_GET_CAL, (long)&m) < 0) return -1;
+    b[0] = m.xMin; b[1] = m.xMax; b[2] = m.yMin; b[3] = m.yMax;
+    return 0;
+}
+
+int ts_set_bounds(const int *b)
+{
+    ts_matrix_t m;
+    if(ts_fd < 0) return -1;
+    memset(&m, 0, sizeof(m));
+    tt_ioctl(ts_fd, TS_GET_CAL, (long)&m);
+    m.xMin = b[0]; m.xMax = b[1]; m.yMin = b[2]; m.yMax = b[3];
+    return tt_ioctl(ts_fd, TS_SET_CAL, (long)&m);
+}
+
+void ts_reload_calibration(void) { if(ts_fd >= 0) ts_calibrate(); }
+int  ts_present(void) { return ts_fd >= 0; }
+
 static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
     ts_event_t ev;
+    if(ts_raw_hook) {
+        while(ts_fd >= 0 && tt_read(ts_fd, &ev, sizeof(ev)) == (long)sizeof(ev))
+            if(ts_raw_hook) ts_raw_hook(ev.pressure != 0, ev.x, ev.y);
+        data->state = LV_INDEV_STATE_RELEASED;
+        ts_last.pressure = 0;
+        return;
+    }
     if(ts_fd >= 0) {
         /* drain everything that is pending, keep the latest sample */
         while(tt_read(ts_fd, &ev, sizeof(ev)) == (long)sizeof(ev)) ts_last = ev;

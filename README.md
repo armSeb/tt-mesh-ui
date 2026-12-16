@@ -109,7 +109,8 @@ Mesure sur le TomTom : `tt-mesh-ui --map-bench /mnt/sdcard/carte.ttm 16 <lon> <l
     qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue> [module.xm] [vis]   # rendu RGB565 ; fb.raw de
     #  320*240*2 octets = ONE, 480*272*2 = XL (head -c 261120 /dev/zero > fb.raw)
     #  vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres,
-    #         7 à propos, 8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure
+    #         7 à propos, 8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure,
+    #         14 carte, 15 calibration du tactile
     python3 tools/shot.py fb.raw capture.png
     qemu-arm build/app/tt-mesh-ui --render module.xm out.raw 9           # décodage audio
 

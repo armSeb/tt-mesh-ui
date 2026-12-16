@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.4**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.5**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -141,7 +141,11 @@ Décision : pas d'assembleur pour l'instant.
   jamais : écran noir après une veille sur le XL. Rallumé dans s3cbl_set_power(UNBLANK).
 - 0.7.4 : le BCM4750 du XL renvoie une date antérieure de 1024 semaines (rollover GPS, 2007 en 2026) :
   l'heure n'était jamais réglée (année < 2020). gps.c corrige la date. rc : /tmp/gl.restarts (départs
-  et codes de sortie du démon) ; l'écran GPS indique « plus de trames depuis N s » au lieu du log de boot. Étude : /mnt/project-files/etudes/one-xl.md.
+  et codes de sortie du démon) ; l'écran GPS indique « plus de trames depuis N s » au lieu du log de boot.
+- 0.7.5 : calibration du tactile (Paramètres > Affichage, app/calib.c) : 4 cibles en mode brut
+  (TS_SET_RAW_ON), bornes recalculées, test avec retour à l'ancien réglage après 20 s, enregistrement
+  dans /mnt/sdcard/calib.txt (format ttcalib) ; « Revenir au réglage d'usine » supprime ce fichier.
+  Simulateur : vue 15 = écran de calibration. Étude : /mnt/project-files/etudes/one-xl.md.
 
 ## 0.6.6
 
@@ -193,7 +197,7 @@ Décision : pas d'assembleur pour l'instant.
 - `make` (≈ 1 min 30 depuis zéro), `make release`, `make map PBF=...`.
 - Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
   Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
-  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte.
+  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration.
   La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
 - Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
 - LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).

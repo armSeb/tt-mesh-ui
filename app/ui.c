@@ -763,5 +763,6 @@ void ui_sim(int view)
     case 9: ui_power_menu(); break;
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
+    case 15: { extern void calib_start(void); calib_start(); break; }
     }
 }
