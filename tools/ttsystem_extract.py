@@ -2,11 +2,12 @@
 """
 Extract files from a TomTom ttsystem image (TTBL container).
 
-  ttsystem_extract.py ttsystem --sections OUTDIR          # raw sections (sec0 = initramfs.gz, sec1 = zImage)
+  ttsystem_extract.py ttsystem --sections OUTDIR          # raw sections (initramfs.gz and zImage)
   ttsystem_extract.py ttsystem --files OUTDIR bin/gltt bin/ttcalib ...
 
 TTBL layout: "TTBL", then sections [u32 len][u32 load addr][data][16-byte signature],
-ended by a zero-length record. Section 0 is a gzip'd newc cpio (initramfs).
+ended by a zero-length record. One section is a gzip'd newc cpio (initramfs): section 0
+on the ONE, section 1 on the XL (kernel first).
 """
 import gzip, os, struct, sys
 
@@ -54,7 +55,7 @@ def main():
         return
     wanted = set(w.lstrip('/') for w in sys.argv[4:])
     files = {}
-    for name, m, body in cpio_entries(gzip.decompress(secs[0][1])):
+    for name, m, body in cpio_entries(gzip.decompress(next(d for a, d in secs if d[:2] == b'\x1f\x8b'))):
         files[name] = (m, body)
     for w in wanted:
         seen = 0

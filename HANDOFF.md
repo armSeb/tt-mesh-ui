@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.6.8**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 15/12/2026, version **0.7.5**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -41,7 +41,7 @@ Contraintes fixées par Seb :
   (partageable si CS écran inactif). Port G partagé avec le tactile → module noyau obligatoire.
   Pas de pastille identifiée avec certitude (BGA) : prévu un « chercheur de broches » (module qui
   fait clignoter une broche à la fois).
-- Seb possède aussi un **ONE XL** (pas encore examiné : demander `/proc/barcelona/*` et photos).
+- Seb possède aussi un **XL IQ Routes** (carte Livorno) : voir la section 0.7.0.
 
 ## Architecture
 
@@ -52,7 +52,9 @@ tt-mesh-ui/
   scripts/fetch.sh    sources épinglées (noyau LeddaZ/opentom-kernel, busybox 1.22.1, LVGL 9.2, libxmp,
                       toolchain TomTom gcc 3.3.4 depuis navit-gps/dependencies)
   patches/kernel/     0001 : état temps réel du bouton On/Off (ONOFF_HELD 0x8000 / SUPPORTED 0x4000) ;
-                      0002 : décompresseur muet (UART0 libre pour MeshCore)
+                      0002 : décompresseur muet (UART0 libre pour MeshCore) ;
+                      0003 : tactile en 480×272 pour tous les écrans 4,3"/5" (XL) ;
+                      0004 : rétroéclairage du XL rallumé après une veille écran
   config/             config noyau (OpenTom no_console), busybox, nœuds /dev
   rootfs/etc/rc       démarrage rapide ; SD montée en UTF-8 ; extraction gltt ; boucle gltt sauf si
                       /tmp/gps.off ; boucle principale /bin/tt-mesh-ui
@@ -119,6 +121,32 @@ z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ;
 132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
 Décision : pas d'assembleur pour l'instant.
 
+## 0.7.0 : TomTom XL IQ Routes (Livorno)
+
+- Même noyau (la carte Livorno y est), même S3C2412 ; 64 Mo, écran 480×272 (AUO A043FW03V1 sur
+  l'appareil de Seb, tfttype 19), GPS BCM4750 « Barracuda » (gpstype 130 → glgps + glconfig.xml),
+  pas de Bluetooth, mémoire interne 3,9 Go seulement. La 0.6.8 du ONE y démarrait déjà (telnet OK).
+- Interface : taille lue sur /dev/fb ; `SCR_W/SCR_H` = variables, mises en page pensées pour
+  320×240 qui grandissent de `DW/DH`. Simulateur : fb.raw de 480*272*2 octets = XL.
+- rc : extraction de gltt OU glgps + glconfig.xml (+ libstdc++/libgcc_s de TomTom dans
+  `tt-mesh-ui/gllib`), depuis ttsystem.orig (celui d'un ONE convient) puis `/mnt/sdcard/bin` et
+  `/mnt/sdcard/9510` (firmwares modifiés). `--ttbl-sec0` prend la section gzip où qu'elle soit
+  (le ttsystem du XL met le noyau en premier). Erreurs du démon dans /tmp/gl.err.
+- Courant de charge : RPROG 2260 Ω si modelid 35.
+- 0.7.1 : patch noyau 0003, le pilote tactile ne connaissait pas l'écran AUO A043FW03V1 (et d'autres
+  480×272) et ramenait les appuis à 320×240 : calibration fausse en plein écran sur le XL.
+- 0.7.2 : rétroéclairage du XL par /sys/class/backlight/s3c (brightness 0-100, power 0/4) : sur
+  Livorno le PWM est sur le timer 1, inversé, avec table ; /dev/pwm pilote le timer 0 (sans effet).
+- 0.7.3 : patch noyau 0004, FBIOBLANK (lcdoff) coupe BACKLIGHT_EN et s3c_bl ne le rallumait
+  jamais : écran noir après une veille sur le XL. Rallumé dans s3cbl_set_power(UNBLANK).
+- 0.7.4 : le BCM4750 du XL renvoie une date antérieure de 1024 semaines (rollover GPS, 2007 en 2026) :
+  l'heure n'était jamais réglée (année < 2020). gps.c corrige la date. rc : /tmp/gl.restarts (départs
+  et codes de sortie du démon) ; l'écran GPS indique « plus de trames depuis N s » au lieu du log de boot.
+- 0.7.5 : calibration du tactile (Paramètres > Affichage, app/calib.c) : 4 cibles en mode brut
+  (TS_SET_RAW_ON), bornes recalculées, test avec retour à l'ancien réglage après 20 s, enregistrement
+  dans /mnt/sdcard/calib.txt (format ttcalib) ; « Revenir au réglage d'usine » supprime ce fichier.
+  Simulateur : vue 15 = écran de calibration. Étude : /mnt/project-files/etudes/one-xl.md.
+
 ## 0.6.6
 
 - 0.6.7 : décompresseur du noyau rendu muet (patch 0002), UART0 silencieux au boot (validé par Seb).
@@ -169,7 +197,7 @@ Décision : pas d'assembleur pour l'instant.
 - `make` (≈ 1 min 30 depuis zéro), `make release`, `make map PBF=...`.
 - Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
   Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
-  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte.
+  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration.
   La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
 - Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
 - LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).

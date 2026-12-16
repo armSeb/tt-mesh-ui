@@ -86,8 +86,8 @@ lv_obj_t *ui_list_item(lv_obj_t *list, const char *icon, const char *txt, const 
     lv_obj_t *v = ui_label(r, &tt_font_14, COL_DIM, value ? value : "");
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(t, value ? 128 : 290, 18);
-    lv_obj_set_size(v, 166, 18);
+    lv_obj_set_size(t, value ? 128 + DW / 2 : 290 + DW, 18);
+    lv_obj_set_size(v, 166 + DW / 2, 18);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -196,6 +196,8 @@ typedef struct {
 static view_t vs[8];
 static int nvs;
 static lv_obj_t *content, *desk, *grid;
+
+int ui_scr_w = 320, ui_scr_h = 240;
 
 static lv_obj_t *st_back, *st_title, *st_time, *st_right, *st_vol, *st_bt, *st_gps, *st_bat;
 
@@ -395,8 +397,9 @@ static void desk_gesture(lv_event_t *e)
 static lv_obj_t *desk_card(lv_obj_t *p, int x, const char *icon, lv_color_t c, lv_obj_t **t, lv_obj_t **s,
                            lv_event_cb_t cb, lv_obj_t **ic)
 {
-    lv_obj_t *k = ui_card(p, 148, 52);
-    lv_obj_align(k, LV_ALIGN_TOP_LEFT, x, 112);
+    int w = 148 + DW / 2;
+    lv_obj_t *k = ui_card(p, w, 52);
+    lv_obj_align(k, LV_ALIGN_TOP_LEFT, x, 112 + DH / 2);
     lv_obj_add_flag(k, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(k, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_set_style_bg_color(k, COL_PANEL2, LV_STATE_PRESSED);
@@ -405,11 +408,11 @@ static lv_obj_t *desk_card(lv_obj_t *p, int x, const char *icon, lv_color_t c, l
     lv_obj_align(i, LV_ALIGN_LEFT_MID, 0, 0);
     if(ic) *ic = i;
     *t = ui_label(k, &tt_font_14, COL_TEXT, "");
-    lv_obj_set_width(*t, 104);
+    lv_obj_set_width(*t, w - 44);
     lv_label_set_long_mode(*t, LV_LABEL_LONG_DOT);
     lv_obj_align(*t, LV_ALIGN_TOP_LEFT, 30, -2);
     *s = ui_label(k, &tt_font_12, COL_DIM, "");
-    lv_obj_set_width(*s, 104);
+    lv_obj_set_width(*s, w - 44);
     lv_label_set_long_mode(*s, LV_LABEL_LONG_DOT);
     lv_obj_align(*s, LV_ALIGN_BOTTOM_LEFT, 30, 2);
     return k;
@@ -422,12 +425,12 @@ static void build_desktop(void)
     lv_obj_add_flag(desk, LV_OBJ_FLAG_CLICKABLE);
 
     d_clock = ui_label(desk, &tt_font_clock, COL_TEXT, "--:--");
-    lv_obj_align(d_clock, LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_align(d_clock, LV_ALIGN_TOP_MID, 0, 6 + DH / 4);
     d_date = ui_label(desk, &tt_font_20, COL_DIM, "");
-    lv_obj_align(d_date, LV_ALIGN_TOP_MID, 0, 76);
+    lv_obj_align(d_date, LV_ALIGN_TOP_MID, 0, 76 + DH / 4);
 
     desk_card(desk, 8, LV_SYMBOL_AUDIO, COL_ACCENT, &d_music_t, &d_music_s, desk_music, &d_music_ic);
-    desk_card(desk, 164, LV_SYMBOL_GPS, COL_OK, &d_gps_t, &d_gps_s, desk_gps, 0);
+    desk_card(desk, 164 + DW / 2, LV_SYMBOL_GPS, COL_OK, &d_gps_t, &d_gps_s, desk_gps, 0);
 
     lv_obj_t *b = lv_button_create(desk);
     lv_obj_set_size(b, 168, 38);
@@ -576,7 +579,7 @@ static lv_obj_t *qp_slider(lv_obj_t *p, int y, const char *icon, int min, int v,
     lv_label_set_text_fmt(vl, fmt, v);
     lv_obj_align(vl, LV_ALIGN_TOP_RIGHT, 0, y);
     lv_obj_t *s = lv_slider_create(p);
-    lv_obj_set_size(s, 206, 10);
+    lv_obj_set_size(s, 206 + DW, 10);
     lv_obj_align(s, LV_ALIGN_TOP_LEFT, 40, y + 5);
     lv_slider_set_range(s, min, 100);
     lv_slider_set_value(s, v, LV_ANIM_OFF);
@@ -588,8 +591,9 @@ static lv_obj_t *qp_slider(lv_obj_t *p, int y, const char *icon, int min, int v,
 static void qp_button(lv_obj_t *p, int x, const char *icon, const char *txt, int on, int enabled, int id)
 {
     lv_obj_t *b = lv_button_create(p);
-    lv_obj_set_size(b, 66, 46);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, 82);
+    int w = 66 + DW / 4;
+    lv_obj_set_size(b, w, 46);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x * (w + 9) / 75, 82);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CHECKABLE);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, COL_PANEL2, 0);
@@ -759,5 +763,6 @@ void ui_sim(int view)
     case 9: ui_power_menu(); break;
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
+    case 15: { extern void calib_start(void); calib_start(); break; }
     }
 }
