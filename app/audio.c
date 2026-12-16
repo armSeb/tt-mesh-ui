@@ -294,12 +294,11 @@ static void *load_file(const char *path, long *size)
     return buf;
 }
 
-static void beep(int16_t *buf)
+static void tone(int16_t *buf, int hz, int ms)
 {
-    if(dsp_open() < 0) return;
     int rate = audio->rate, ch = audio->channels;
-    int len = rate / 6, done = 0;
-    uint32_t phase = 0, step = (uint32_t)(880.0 * 65536.0 * 65536.0 / rate);
+    int len = rate * ms / 1000, done = 0;
+    uint32_t phase = 0, step = (uint32_t)(hz * 65536.0 * 65536.0 / rate);
     while(done < len) {
         int n = len - done > FRAMES ? FRAMES : len - done;
         for(int i = 0; i < n; i++, done++) {
@@ -311,6 +310,19 @@ static void beep(int16_t *buf)
         }
         write_all(dsp_fd, buf, n * ch * 2);
     }
+}
+
+static void beep(int16_t *buf)
+{
+    if(dsp_open() < 0) return;
+    tone(buf, 880, 166);
+}
+
+static void chime(int16_t *buf)       /* new message: two short rising notes (B5, E6) */
+{
+    if(dsp_open() < 0) return;
+    tone(buf, 988, 90);
+    tone(buf, 1319, 140);
 }
 
 static xmp_context ctx;
@@ -382,6 +394,9 @@ void audio_main(void)
                 xmp_prev_position(ctx);
             } else if(cmd == ACMD_BEEP && !(loaded && audio->state == AUD_PLAYING)) {
                 beep(buf);
+                if(!loaded) dsp_close();
+            } else if(cmd == ACMD_CHIME && !(loaded && audio->state == AUD_PLAYING)) {
+                chime(buf);
                 if(!loaded) dsp_close();
             }
         }

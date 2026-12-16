@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 enum { AUD_IDLE = 0, AUD_LOADING, AUD_PLAYING, AUD_PAUSED, AUD_ENDED, AUD_ERROR };
-enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP };
+enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP, ACMD_CHIME };
 
 #define VIS_BANDS 32
 #define VIS_CH    16          /* channels exported for the VU meters */

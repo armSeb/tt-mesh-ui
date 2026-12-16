@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 15/12/2026, version **0.7.5**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 16/12/2026, version **0.8.3**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -121,6 +121,40 @@ z19 : 24 ms/tuile (2762 arêtes) ; z14 : 153 ms moy., 269 pire (65480 arêtes) ;
 132 pire (40877 arêtes). Temps ≈ nombre d'arêtes. Seb : « pas plus lent que le TomTom d'origine ».
 Décision : pas d'assembleur pour l'instant.
 
+## 0.8.0 : app MeshCore (compagnon sur UART0)
+
+- Radio : Pro Micro nRF52840 + HT-RA62 (SX1262) avec le firmware compagnon MeshCore patché pour un vrai
+  UART (`meshcore/` : patch, README, variantes `ProMicro_companion_radio_serial[_ble]`), 115200 8N1.
+  Sur le XL : UART0 sur la rangée de pastilles 2×6 au bord du blindage (vu du TomTom : TX en bas à
+  gauche, RX en haut à gauche). Liaison validée dans les deux sens par Seb le 16/12.
+- `app/mc.c` : protocole compagnon (v3) sur /dev/ttySAC0, une commande en vol à la fois, pushes
+  (0x83 → SYNC_NEXT_MESSAGE, adverts, ACK 0x82). Au branchement : DEVICE_QUERY, APP_START, heure GPS
+  (SET_DEVICE_TIME), contacts, canaux 0-39, messages en attente ; batterie de la radio toutes les 30 s.
+  Historique : `tt-mesh-ui/meshcore/messages.txt` (une ligne par message, rechargé au démarrage, 400 en mémoire).
+  Textes coupés sans casser l'UTF-8 ; limite MeshCore 160 octets (canal : moins « nom: »).
+- `app/app_mesh.c` : onglets Discussions (canaux + messages privés, non-lus), Contacts, Relais
+  (répéteurs, salons, capteurs ; appui long = fiche), discussion en bulles avec séparateurs de jour,
+  état envoi/envoyé/reçu (✓ / ✓✓), clavier AZERTY + accents + couche emoji, compteur d'octets restants.
+  Barre d'état : icône et nombre de messages non lus.
+- Test sans matériel : `python3 tools/fake_radio.py &` puis le simulateur (vues 16-22 : discussions,
+  contacts, relais, discussion, clavier, envoi, emoji).
+- Le BLE de la radio peut rester actif (variante `_ble`), mais un seul client doit lire les messages.
+- 0.8.1 : emojis en couleur (`app/fonts/tt_emoji_color.c`, 1402 emojis Noto Color Emoji 16 px RGB565A8,
+  générés par `tools/mkemoji.py` ; ~1 Mo dans le binaire) ; sélecteurs de variante, ZWJ et teintes de
+  peau invisibles. Clavier : touche ▼ et toucher la conversation pour le fermer. Toucher un message de
+  canal = réponse « @[nom] ». Son (ACMD_CHIME) + bandeau sur message privé ou mention, réglable
+  (`mesh_sound=`). Messages privés : 3 essais (le dernier en flood après RESET_PATH), délai = estimation
+  de la radio + 25 %, temps d'ACK affiché. Page Radio (toucher l'en-tête) : nom, annonces flood/0 saut,
+  position GPS dans les annonces (`mesh_gps=`, SET_OTHER_PARAMS + SET_ADVERT_LATLON toutes les 5 min si
+  déplacement), puissance, PIN BLE, redémarrage, resynchro. Fiche d'un nœud : distance/cap, réinitialiser
+  le chemin, supprimer. Heure : sans GPS ni horloge valide, l'heure de la radio (GET_DEVICE_TIME) règle
+  le TomTom ; avec le GPS, l'heure part vers la radio toutes les 30 min.
+- 0.8.2 : longueur de chemin MeshCore décodée (bits 0-5 = sauts, bits 6-7 = taille du hash - 1, 0xFF =
+  aucun chemin) : nombre de sauts juste en hash 2/3 octets ; la fiche du nœud montre la taille du hash.
+- 0.8.3 : la calibration du tactile est enregistrée dans `/mnt/flash/tt-mesh-ui.cal` (lue au démarrage)
+  avec une copie `/mnt/sdcard/calib.txt` : la carte SD est montée en arrière-plan après le lancement de
+  l'UI, donc avant elle n'était jamais relue au redémarrage. Un ancien calib.txt est repris sur la flash.
+
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
 - Même noyau (la carte Livorno y est), même S3C2412 ; 64 Mo, écran 480×272 (AUO A043FW03V1 sur
@@ -197,7 +231,8 @@ Décision : pas d'assembleur pour l'instant.
 - `make` (≈ 1 min 30 depuis zéro), `make release`, `make map PBF=...`.
 - Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
   Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
-  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration.
+  8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration,
+  16-25 MeshCore.
   La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
 - Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
 - LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).

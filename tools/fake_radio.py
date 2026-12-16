@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Fake MeshCore companion radio on a pty, to test the MeshCore app in the simulator.
+
+    python3 tools/fake_radio.py &        # writes the pty name to /tmp/mc-sim-dev
+    qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
+
+Frame layouts follow MeshCore examples/companion_radio/MyMesh.cpp (v1.19).
+Each command and its answer are logged on stderr. Stops after 60 s.
+"""
+import os, struct, sys, time, select, tty
+
+M, S = os.openpty()
+tty.setraw(S)
+open('/tmp/mc-sim-dev', 'w').write(os.ttyname(S))
+NOW = 1797327312                      # the simulator's clock (2026-12-15 09:35:12 UTC)
+
+
+def log(*a):
+    print('fake_radio:', *a, file=sys.stderr, flush=True)
+
+
+def send(payload):
+    os.write(M, b'>' + struct.pack('<H', len(payload)) + payload)
+
+
+def contact(code, k0, typ, path, name, adv, lat=0, lon=0):
+    key = bytes((k0 + i) & 0xFF for i in range(32))
+    return (bytes([code]) + key + bytes([typ, 0, path & 0xFF]) + bytes(64)
+            + name.encode().ljust(32, b'\0')[:32] + struct.pack('<IiiI', adv, lat, lon, adv))
+
+
+CONTACTS = [(0x30, 1, 1, 'Alice', NOW - 300), (0x10, 2, 0, 'Relais Mont-de-Marsan', NOW - 600, 43890000, -500000),
+            (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000)]
+CHANNELS = {0: 'Public', 1: '#landes'}
+queue = []
+
+
+def chan_msg(idx, hops, ts, text):
+    return bytes([17, 20, 0, 0, idx, hops, 0]) + struct.pack('<I', ts) + text.encode()
+
+
+def dm(k0, hops, ts, text):
+    key6 = bytes((k0 + i) & 0xFF for i in range(6))
+    return bytes([16, 28, 0, 0]) + key6 + bytes([hops, 0]) + struct.pack('<I', ts) + text.encode()
+
+
+queue += [chan_msg(0, 2, NOW - 900, 'Alice: Salut depuis la vraie trame !'),
+          chan_msg(1, 0xFF, NOW - 60, 'Bob: Réunion à 18 h ?'),
+          dm(0x30, 1, NOW - 30, 'Coucou, tu me reçois en privé ?')]
+
+pending_push = []
+contacts_iter = None
+
+
+def handle(f):
+    global contacts_iter
+    c = f[0]
+    log('cmd', c, f[1:].hex()[:40])
+    if c == 22:                                   # DEVICE_QUERY
+        p = bytes([13, 9, 175, 40]) + struct.pack('<I', 123456) + b'15-Dec-2026\0'
+        p += b'ProMicro nRF52840'.ljust(40, b'\0') + b'v1.19.0'.ljust(20, b'\0')
+        send(p)
+    elif c == 1:                                  # APP_START
+        p = bytes([5, 1, 22, 22]) + bytes(range(32)) + struct.pack('<ii', 0, 0) + bytes([0, 0, 0, 0])
+        p += struct.pack('<II', 869618, 62500) + bytes([8, 8]) + b'Seb XL'
+        send(p)
+    elif c == 6:                                  # SET_DEVICE_TIME
+        log('time set to', struct.unpack('<I', f[1:5])[0])
+        send(bytes([0]))
+    elif c == 4:                                  # GET_CONTACTS
+        send(bytes([2]) + struct.pack('<I', len(CONTACTS)))
+        contacts_iter = list(CONTACTS)
+    elif c == 31:                                 # GET_CHANNEL
+        i = f[1]
+        if i >= 40:
+            send(bytes([1, 2]))
+        else:
+            send(bytes([18, i]) + CHANNELS.get(i, '').encode().ljust(32, b'\0') + bytes(16))
+    elif c == 10:                                 # SYNC_NEXT_MESSAGE
+        send(queue.pop(0) if queue else bytes([10]))
+    elif c == 20:                                 # GET_BATT_AND_STORAGE
+        send(bytes([12]) + struct.pack('<HII', 3987, 100, 1000))
+    elif c == 3:                                  # SEND_CHANNEL_TXT_MSG
+        log('channel', f[2], 'text', f[7:].decode())
+        send(bytes([0]))
+        queue.append(chan_msg(f[2], 1, NOW + 5, 'Alice: Bien reçu le TomTom !'))
+        pending_push.append(time.time() + 1.0)
+    elif c == 2:                                  # SEND_TXT_MSG
+        text = f[13:].decode()
+        log('dm to', f[7:13].hex(), 'attempt', f[2], 'text', text)
+        ack = 0xA1B2C3D4 if 'perdu' not in text else 0x0BAD0BAD
+        send(bytes([6, 1 if f[2] >= 2 else 0]) + struct.pack('<II', ack, 2000))
+        if 'perdu' not in text:                   # this one never gets its ACK
+            pending_push.append(('ack', time.time() + 0.8))
+    elif c == 13:                                 # RESET_PATH
+        log('reset path', f[1:7].hex())
+        send(bytes([0]))
+    elif c == 7:
+        send(bytes([0]))
+    else:
+        send(bytes([1, 1]))
+
+
+buf = b''
+t_end = time.time() + 60
+pending_push.append(time.time() + 2.0)        # a message arrives while the app runs
+while time.time() < t_end:
+    r, _, _ = select.select([M], [], [], 0.02)
+    if r:
+        try:
+            buf += os.read(M, 512)
+        except OSError:
+            break
+    while True:
+        i = buf.find(b'<')
+        if i < 0 or len(buf) < i + 3:
+            break
+        n = struct.unpack('<H', buf[i + 1:i + 3])[0]
+        if len(buf) < i + 3 + n:
+            break
+        handle(buf[i + 3:i + 3 + n])
+        buf = buf[i + 3 + n:]
+    if contacts_iter is not None:                 # one contact per loop, like the radio
+        if contacts_iter:
+            send(contact(3, *contacts_iter.pop(0)))
+        else:
+            send(bytes([4]) + struct.pack('<I', NOW))
+            contacts_iter = None
+    for p in list(pending_push):
+        if isinstance(p, tuple):
+            if time.time() > p[1]:
+                send(bytes([0x82]) + struct.pack('<II', 0xA1B2C3D4, 812))
+                pending_push.remove(p)
+        elif time.time() > p:
+            queue.append(chan_msg(0, 1, NOW + 2, 'Carole: Nouveau message en direct 📡'))
+            send(bytes([0x83]))
+            pending_push.remove(p)
+os.unlink('/tmp/mc-sim-dev')

@@ -30,7 +30,7 @@
 #define CFG_OLD_SD    "/mnt/sdcard/opentom/ttui.cfg"
 
 /* tz 2 = Europe/Paris, see tz.c */
-settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1 };
+settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1, 1, 0 };
 static int pwm_fd = -1, bat_fd = -1, adc_fd = -1;
 static unsigned long bat_ioctl = IOR_BATTERY_STATUS_8;
 
@@ -176,6 +176,8 @@ static int parse_cfg(const char *path)
         else if(!strncmp(p, "bluetooth=", 10)) settings.bt_on = atoi(p + 10);
         else if(!strncmp(p, "tz=", 3)) settings.tz = atoi(p + 3);
         else if(!strncmp(p, "tz_dst=", 7)) settings.tz_auto_dst = atoi(p + 7);
+        else if(!strncmp(p, "mesh_sound=", 11)) settings.mesh_sound = atoi(p + 11);
+        else if(!strncmp(p, "mesh_gps=", 9)) settings.mesh_gps = atoi(p + 9);
         else if(!strncmp(p, "music_dir=", 10) && !strncmp(p + 10, "/mnt/sdcard", 11)) {
             strncpy(settings.music_dir, p + 10, sizeof(settings.music_dir) - 1);
             settings.music_dir[sizeof(settings.music_dir) - 1] = 0;
@@ -223,10 +225,10 @@ void hw_settings_save(void)
     static char last[512];
     char buf[512];
     int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
-                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmusic_dir=%s\n",
+                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
-                     settings.tz, settings.tz_auto_dst, settings.music_dir);
+                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.music_dir);
     if(!strcmp(buf, last)) return;            /* nothing changed: spare the flash */
     int ok = write_cfg(CFG_FLASH, buf, n) == 0;
     if(ok) tt_unlink(CFG_OLD_FLASH);          /* an old file must never be read instead */

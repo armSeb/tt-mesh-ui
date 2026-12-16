@@ -7,6 +7,7 @@
 #include "tt_sys.h"
 #include "ui.h"
 #include "gps.h"
+#include "mc.h"
 #include "audio.h"
 #include "hw.h"
 #include "power.h"
@@ -105,8 +106,8 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px)
  * TomTom touchscreen driver (drivers/barcelona/ts): calibration = MATRIX
  * { long An..Fn, Divider; int xMin, xMax, yMin, yMax } (44 bytes). Only the
  * four bounds are used by the driver. They come from the factory file
- * /mnt/flash/sysfile/cal (16 bytes: xMin, xMax, yMax, yMin), or from
- * /mnt/sdcard/calib.txt ("xMax xMin yMax yMin"), same rules as TomTom's ttcalib.
+ * /mnt/flash/sysfile/cal (16 bytes: xMin, xMax, yMax, yMin), or from the
+ * user's file ("xMax xMin yMax yMin"), same rules as TomTom's ttcalib.
  */
 #define TS_GET_CAL     0x802C660A   /* _IOR('f', 10, MATRIX) */
 #define TS_SET_CAL     0x402C660B   /* _IOW('f', 11, MATRIX) */
@@ -132,13 +133,24 @@ static int parse_ints(const char *s, int *v, int n)
     return k;
 }
 
+/* the user's calibration (Paramètres > Affichage) lives in the internal flash,
+ * mounted before the UI starts; the SD card (internal memory on the XL) is
+ * mounted in the background a few seconds later, so its calib.txt is only a
+ * copy, read when the flash has none. */
+#define CALIB_FLASH "/mnt/flash/tt-mesh-ui.cal"
+#define CALIB_SD    "/mnt/sdcard/calib.txt"
+static int ts_cal_from_sd;        /* 1 = no user calibration found yet: look at the SD card once mounted */
+
 static void ts_calibrate(void)
 {
     int xmin, xmax, ymin, ymax, v[4];
     char txt[128];
-    if(tt_read_file("/mnt/sdcard/calib.txt", txt, sizeof(txt)) > 0 && parse_ints(txt, v, 4) == 4) {
+    ts_cal_from_sd = 0;
+    if((tt_read_file(CALIB_FLASH, txt, sizeof(txt)) > 0 || tt_read_file(CALIB_SD, txt, sizeof(txt)) > 0)
+       && parse_ints(txt, v, 4) == 4) {
         xmax = v[0]; xmin = v[1]; ymax = v[2]; ymin = v[3];
     } else {
+        ts_cal_from_sd = 1;
         int fd = tt_open("/mnt/flash/sysfile/cal", TT_O_RDONLY);
         if(fd < 0 || tt_read(fd, v, 16) != 16) { if(fd >= 0) tt_close(fd); tt_puts("tt-mesh-ui: no touchscreen calibration\n"); return; }
         tt_close(fd);
@@ -191,6 +203,25 @@ int ts_set_bounds(const int *b)
 }
 
 void ts_reload_calibration(void) { if(ts_fd >= 0) ts_calibrate(); }
+
+/* main loop, every few seconds: a calib.txt found on the SD card once it is
+ * mounted (saved by 0.7.5 - 0.8.2, or by TomTom's ttcalib) is applied and
+ * copied to the flash, where it is found at the next start */
+static void ts_calib_sd_poll(void)
+{
+    static uint32_t last;
+    if(!ts_cal_from_sd || ts_fd < 0 || tt_ms() - last < 2000) return;
+    last = tt_ms();
+    extern int hw_sd_mounted(void);
+    if(!hw_sd_mounted()) return;
+    ts_cal_from_sd = 0;                          /* look only once */
+    char txt[128];
+    int n = tt_read_file(CALIB_SD, txt, sizeof(txt)), v[4];
+    if(n <= 0 || parse_ints(txt, v, 4) != 4) return;
+    int fd = tt_open(CALIB_FLASH, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd >= 0) { tt_write(fd, txt, n); tt_close(fd); tt_sync(); }
+    ts_calibrate();
+}
 int  ts_present(void) { return ts_fd >= 0; }
 
 static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
@@ -377,10 +408,12 @@ int main(int argc, char **argv)
     hw_backlight_set(settings.backlight);
     audio_set_volume(settings.volume);
     gps_init();
+    mc_init();
     if(!settings.gps_on) hw_gps_enable(0);
     if(sim_mode) {
         gps_feed(sim_nmea, strlen(sim_nmea));
         extern int64_t tz_sim_time; tz_sim_time = 1797327312LL;   /* 2026-12-15 09:35:12 UTC */
+        if(!mc_sim_dev()) mc_sim();   /* /tmp/mc-sim-dev names a pty: talk to tools/fake_radio.py */
     }
 
     extern int ui_scr_w, ui_scr_h;
@@ -408,9 +441,10 @@ int main(int argc, char **argv)
     if(sim_mode) {
         ui_sim(sim_tab);
         ui_set_vis_mode(sim_vis);
-        uint32_t t0 = tt_ms();
-        while(tt_ms() - t0 < 3500) {
+        uint32_t t0 = tt_ms(), sim_ms = tt_file_exists("/tmp/mc-sim-dev") ? 12000 : 3500;
+        while(tt_ms() - t0 < sim_ms) {
             audio_sim_step();
+            mc_poll();
             lv_timer_handler();
             tt_sleep_ms(5);
         }
@@ -420,6 +454,8 @@ int main(int argc, char **argv)
 
     for(;;) {
         gps_poll();
+        mc_poll();
+        ts_calib_sd_poll();
         pm_tick();
         uint32_t idle = lv_timer_handler();
         if(pm_screen_off()) idle = 50;          /* dark: slow loop, low CPU */

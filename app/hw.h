@@ -26,6 +26,8 @@ typedef struct {
     int bt_on;
     int tz;                /* index in tz_zones[] */
     int tz_auto_dst;       /* apply the zone's summer time rule */
+    int mesh_sound;        /* chime on private messages and mentions */
+    int mesh_gps;          /* share the GPS position in MeshCore adverts */
 } settings_t;
 
 extern settings_t settings;
