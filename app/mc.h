@@ -69,6 +69,9 @@ typedef struct {
     uint8_t   attempt;        /* DM: sends so far - 1 (0..MC_DM_TRIES-1) */
     uint8_t   flood;          /* DM: last send was flood (no known path) */
     uint16_t  rtt_ms;         /* DM: time to the ACK */
+    uint8_t   repeats;        /* channel: copies heard from repeaters */
+    uint8_t   rep_hops;       /* channel: fewest hops among them */
+    int8_t    rep_snr4;       /* channel: best SNR x4 among them */
     uint32_t  timeout_at;     /* DM: tt_ms() after which we send again */
     char      from[33];
     char      text[MC_TEXT_MAX + 1];
@@ -93,11 +96,14 @@ typedef struct {
     int      nmsgs;           /* ring: oldest first via mc_msg_at() */
     char     status[64];      /* last event, for the UI */
     uint32_t rx_frames, tx_frames;
+    char     region[32];      /* default flood scope, "" = none (whole mesh) */
+    uint8_t  region_ok;       /* the radio answered (firmware knows regions) */
 } mc_state_t;
 
 extern mc_state_t mc;
 
 void mc_init(void);
+void mc_set_region(const char *name);           /* "" or NULL: no region */
 void mc_poll(void);                              /* main loop, cheap when idle */
 void mc_sim(void);                               /* simulator: canned radio */
 int  mc_sim_dev(void);                           /* simulator: radio on the pty named in /tmp/mc-sim-dev */

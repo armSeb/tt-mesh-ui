@@ -8,6 +8,7 @@ Frame layouts follow MeshCore examples/companion_radio/MyMesh.cpp (v1.19).
 Each command and its answer are logged on stderr. Stops after 60 s.
 """
 import os, struct, sys, time, select, tty
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 M, S = os.openpty()
 tty.setraw(S)
@@ -32,7 +33,18 @@ def contact(code, k0, typ, path, name, adv, lat=0, lon=0):
 CONTACTS = [(0x30, 1, 1, 'Alice', NOW - 300), (0x10, 2, 0, 'Relais Mont-de-Marsan', NOW - 600, 43890000, -500000),
             (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000)]
 CHANNELS = {0: 'Public', 1: '#landes'}
+SECRET = {0: bytes(range(16)), 1: bytes(range(16, 32))}
+region = ''
 queue = []
+
+
+def repeat_of(idx, ts, name, text, hops):
+    """raw GRP_TXT packet as a repeater sends it again (PUSH_LOG_RX_DATA payload)"""
+    pt = struct.pack('<I', ts) + b'\0' + (name + ': ' + text).encode()
+    pt += bytes(-len(pt) % 16)
+    ct = Cipher(algorithms.AES(SECRET[idx]), modes.ECB()).encryptor().update(pt)
+    hdr = 5 << 2 | 1                              # GRP_TXT, flood
+    return bytes([hdr, (1 << 6) | hops]) + bytes(2 * hops) + bytes([0x11, 0, 0]) + ct
 
 
 def chan_msg(idx, hops, ts, text):
@@ -53,7 +65,7 @@ contacts_iter = None
 
 
 def handle(f):
-    global contacts_iter
+    global contacts_iter, region
     c = f[0]
     log('cmd', c, f[1:].hex()[:40])
     if c == 22:                                   # DEVICE_QUERY
@@ -75,7 +87,7 @@ def handle(f):
         if i >= 40:
             send(bytes([1, 2]))
         else:
-            send(bytes([18, i]) + CHANNELS.get(i, '').encode().ljust(32, b'\0') + bytes(16))
+            send(bytes([18, i]) + CHANNELS.get(i, '').encode().ljust(32, b'\0') + SECRET.get(i, bytes(16)))
     elif c == 10:                                 # SYNC_NEXT_MESSAGE
         send(queue.pop(0) if queue else bytes([10]))
     elif c == 20:                                 # GET_BATT_AND_STORAGE
@@ -84,6 +96,10 @@ def handle(f):
         log('channel', f[2], 'text', f[7:].decode())
         send(bytes([0]))
         queue.append(chan_msg(f[2], 1, NOW + 5, 'Alice: Bien reçu le TomTom !'))
+        ts = struct.unpack('<I', f[3:7])[0]
+        for k, h in enumerate((1, 2, 2)):          # three repeaters send it again (2-byte path hashes)
+            pending_push.append(('rep', time.time() + 0.6 + 0.5 * k,
+                                 bytes([0x88, 28, 0xA6]) + repeat_of(f[2], ts, 'Seb XL', f[7:].decode(), h)))
         pending_push.append(time.time() + 1.0)
     elif c == 2:                                  # SEND_TXT_MSG
         text = f[13:].decode()
@@ -96,6 +112,12 @@ def handle(f):
         log('reset path', f[1:7].hex())
         send(bytes([0]))
     elif c == 7:
+        send(bytes([0]))
+    elif c == 64:                                 # GET_DEFAULT_FLOOD_SCOPE
+        send(bytes([28]) + region.encode().ljust(31, b'\0') + bytes(16) if region else bytes([28]))
+    elif c == 63:                                 # SET_DEFAULT_FLOOD_SCOPE
+        region = f[1:32].split(b'\0')[0].decode() if len(f) >= 48 else ''
+        log('region', repr(region), 'key', f[32:48].hex())
         send(bytes([0]))
     else:
         send(bytes([1, 1]))
@@ -127,7 +149,11 @@ while time.time() < t_end:
             send(bytes([4]) + struct.pack('<I', NOW))
             contacts_iter = None
     for p in list(pending_push):
-        if isinstance(p, tuple):
+        if isinstance(p, tuple) and p[0] == 'rep':
+            if time.time() > p[1]:
+                send(p[2])
+                pending_push.remove(p)
+        elif isinstance(p, tuple):
             if time.time() > p[1]:
                 send(bytes([0x82]) + struct.pack('<II', 0xA1B2C3D4, 812))
                 pending_push.remove(p)

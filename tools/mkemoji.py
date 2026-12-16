@@ -49,6 +49,40 @@ for cp in cps:
     blobs.append(bytes(rgb + a))
     kept.append(cp)
 
+# flags: two regional indicators drawn as one ligature (needs Pillow with raqm).
+# Stored under virtual code points FLAG0 + 26 * first + second; the font's
+# get_glyph_dsc sees the pair (letter, next) and draws the flag in place of the
+# first, the second then takes no room.
+FLAG0 = 0xF0000
+RI = 0x1F1E6
+flags = 0
+def pair_img(a, b):
+    im = Image.new('RGBA', (300, 128), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((0, 0), chr(RI + a) + chr(RI + b), font=font, embedded_color=True)
+    return im
+unknown = pair_img(16, 16).tobytes()                # QQ: the font's "no such flag" glyph
+for a in range(26):
+    for b in range(26):
+        im = pair_img(a, b)
+        bb = im.getbbox()
+        if not bb or bb[2] - bb[0] > 150 or im.tobytes() == unknown:   # not a flag
+            continue
+        im = im.crop((0, 0, 136, 128)).resize((S, S), Image.LANCZOS)
+        px = im.load()
+        rgb, al_ = bytearray(), bytearray()
+        for y in range(S):
+            for x in range(S):
+                r, g, b_, al = px[x, y]
+                if al == 0:
+                    r = g = b_ = 0
+                v = (r >> 3) << 11 | (g >> 2) << 5 | b_ >> 3
+                rgb += bytes((v & 0xFF, v >> 8))
+                al_.append(al)
+        blobs.append(bytes(rgb + al_))
+        kept.append(FLAG0 + 26 * a + b)
+        flags += 1
+print(flags, 'flags')
+
 n = len(kept)
 sz = S * S * 3
 with open(OUT, 'w') as f:
@@ -79,9 +113,23 @@ static int invisible(uint32_t c)
     return c == 0xFE0F || c == 0xFE0E || c == 0x200D || (c >= 0x1F3FB && c <= 0x1F3FF) || (c >= 0xE0020 && c <= 0xE007F);
 }
 
+#define RI(c) ((c) >= 0x1F1E6 && (c) <= 0x1F1FF)
+static uint32_t flag_second;     /* second letter of the flag drawn last: takes no room */
+
 static bool get_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *d, uint32_t c, uint32_t next)
 {
-    (void)font; (void)next;
+    (void)font;
+    static uint32_t last_in, last_out;     /* LVGL draws a letter without its next one, right after measuring it */
+    if(RI(c)) {
+        uint32_t in = c;
+        if(!next && c == last_in) c = last_out;
+        else if(c == flag_second) { flag_second = 0; c = 0x200D; }      /* invisible */
+        else if(RI(next) && find(0xF0000 + 26 * (c - 0x1F1E6) + (next - 0x1F1E6)) >= 0) {
+            flag_second = next;
+            c = 0xF0000 + 26 * (c - 0x1F1E6) + (next - 0x1F1E6);
+        }
+        last_in = in; last_out = c;
+    } else flag_second = 0;
     if(invisible(c)) {
         d->adv_w = 0; d->box_w = 0; d->box_h = 0; d->ofs_x = 0; d->ofs_y = 0;
         d->format = LV_FONT_GLYPH_FORMAT_NONE; d->is_placeholder = 0;

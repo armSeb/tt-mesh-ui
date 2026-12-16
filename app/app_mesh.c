@@ -17,14 +17,14 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HEAD_H   46
-#define TABS_H   34
+#define TABS_H   38
+#define LIST_H   (CONTENT_H - TABS_H)
 #define ROW_H    50
 #define MAX_ROWS 80               /* longest list shown (each row is ~6 LVGL objects) */
 
-enum { TAB_CHATS, TAB_CONTACTS, TAB_REPEATERS };
+enum { TAB_CHATS, TAB_CONTACTS, TAB_REPEATERS, TAB_RADIO, NTABS };
 
-static lv_obj_t *m_dot, *m_name, *m_sub, *m_tabo[3], *m_tab_lbl[3], *m_list;
+static lv_obj_t *m_tdot, *m_dot, *m_name, *m_sub, *m_tabo[NTABS], *m_tab_lbl[NTABS], *m_list;
 static int m_tab;
 static uint32_t m_gen = ~0u, m_built_at;
 
@@ -164,7 +164,7 @@ static lv_obj_t *row(lv_obj_t *list, const char *av_txt, const lv_font_t *av_fon
 static void empty_note(lv_obj_t *list, const char *icon, const char *l1, const char *l2)
 {
     lv_obj_t *c = ui_plain(list);
-    lv_obj_set_size(c, SCR_W, CONTENT_H - HEAD_H - TABS_H);
+    lv_obj_set_size(c, SCR_W, LIST_H);
     lv_obj_t *i = ui_label(c, &tt_font_20, COL_PANEL2, icon);
     lv_obj_align(i, LV_ALIGN_CENTER, 0, -30);
     lv_obj_t *a = ui_label(c, &tt_font_14, COL_TEXT, l1);
@@ -183,57 +183,189 @@ static mc_conv_t ch_conv;
 static lv_obj_t *ch_page, *ch_msgs, *ch_bar, *ch_ta, *ch_send, *ch_kb, *ch_left;
 static uint32_t ch_next_seq, ch_gen;
 static int ch_last_day;
-static struct { uint32_t seq; lv_obj_t *meta; uint8_t status; } ch_out[CH_MAX];
+static struct { uint32_t seq; lv_obj_t *meta; uint32_t sig; } ch_out[CH_MAX];
 static int ch_nout;
 
-/* AZERTY with the French accents on the main layer */
+/* AZERTY, 10 keys a row: the accents come with a long press (é è ê ë on e, ...),
+ * which leaves room for bigger keys. Backspace repeats while held. */
+#define KB_UP   LV_SYMBOL_UP
+#define KB_BS   LV_SYMBOL_BACKSPACE
 static const char *kb_lower[] = {
-    "1#", "a", "z", "e", "r", "t", "y", "u", "i", "o", "p", LV_SYMBOL_BACKSPACE, "\n",
-    "ABC", "q", "s", "d", "f", "g", "h", "j", "k", "l", "m", "\n",
-    "é", "è", "w", "x", "c", "v", "b", "n", "à", "'", "\n",
-    LV_SYMBOL_DOWN, "😀", ",", " ", ".", "?", LV_SYMBOL_OK, ""
+    "a", "z", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "q", "s", "d", "f", "g", "h", "j", "k", "l", "m", "\n",
+    KB_UP, "w", "x", "c", "v", "b", "n", "'", KB_BS, "\n",
+    LV_SYMBOL_DOWN, "123", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
 };
 static const char *kb_upper[] = {
-    "1#", "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", LV_SYMBOL_BACKSPACE, "\n",
-    "abc", "Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", "\n",
-    "É", "È", "W", "X", "C", "V", "B", "N", "À", "'", "\n",
-    LV_SYMBOL_DOWN, "😀", ",", " ", ".", "!", LV_SYMBOL_OK, ""
+    "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", "\n",
+    KB_UP, "W", "X", "C", "V", "B", "N", "'", KB_BS, "\n",
+    LV_SYMBOL_DOWN, "123", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
 };
 static const char *kb_num[] = {
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", LV_SYMBOL_BACKSPACE, "\n",
-    "abc", "ç", "ù", "ê", "â", "ô", "î", "ë", "ï", "œ", "\n",
-    "-", "+", "/", "*", "=", "%", "@", "#", "(", ")", ":", "\n",
-    LV_SYMBOL_DOWN, "😀", ";", " ", "\"", "€", LV_SYMBOL_OK, ""
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+    "-", "/", ":", ";", "(", ")", "€", "&", "@", "\"", "\n",
+    "_", "?", "!", "%", "+", "=", "*", "#", KB_BS, "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
 };
-/* emoji layer: only glyphs the fonts have (Noto Emoji subset + DejaVu symbols) */
-static const char *kb_emoji[] = {
-    "😀", "😂", "😊", "😍", "😉", "😎", "🤔", "😢", "😡", "😴", "\n",
-    "👍", "👎", "👌", "🙏", "👏", "💪", "🎉", "🔥", "💯", "👋", "\n",
-    "📡", "📍", "🚗", "🏠", "🌧", "☀", "⚡", "⚠", "❤", "🍺", "\n",
-    LV_SYMBOL_DOWN, "abc", " ", LV_SYMBOL_BACKSPACE, LV_SYMBOL_OK, ""
+/* emoji layer: six pages, the category keys at the bottom (Noto Color Emoji) */
+static const char *kb_emo_smile[] = {
+    "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "\n",
+    "🙂", "😉", "😌", "😍", "🥰", "😘", "😋", "😛", "😜", "🤪", "\n",
+    "😎", "🤩", "🥳", "😏", "😒", "😞", "😢", "😭", "😡", "🤯", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
 };
-#define K_SP  (LV_KEYBOARD_CTRL_BUTTON_FLAGS | 2)
-#define K_N   1
+static const char *kb_emo_hand[] = {
+    "👍", "👎", "👌", "✌", "🤞", "🤙", "👋", "🙏", "👏", "🙌", "\n",
+    "💪", "🤝", "👀", "🤷", "🙈", "🙉", "🙊", "🤦", "🫡", "🤔", "\n",
+    "😴", "🥱", "🤗", "🤫", "🤭", "😬", "😱", "🥶", "🥵", "🤮", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
+};
+static const char *kb_emo_heart[] = {
+    "❤", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "💯", "\n",
+    "✅", "❌", "⚠", "❗", "❓", "💤", "🔥", "⭐", "✨", "⚡", "\n",
+    "💥", "🎉", "🎂", "🎁", "🏆", "🔔", "📢", "💡", "🔋", "🏁", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
+};
+static const char *kb_emo_travel[] = {
+    "🚗", "🚙", "🚲", "🏍", "🚌", "🚆", "✈", "🚀", "⛵", "🏠", "\n",
+    "🏔", "⛰", "🏕", "🌲", "🌊", "☀", "🌤", "⛅", "🌧", "⛈", "\n",
+    "❄", "🌙", "🌍", "📍", "🗺", "🧭", "⛽", "🅿", "🚧", "🚨", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
+};
+static const char *kb_emo_things[] = {
+    "📡", "📻", "📱", "💻", "🔦", "🔧", "🔨", "🎧", "📷", "⌚", "\n",
+    "☕", "🍺", "🍷", "🍕", "🍔", "🥐", "🧀", "🍎", "🍫", "🍰", "\n",
+    "🐶", "🐱", "🐴", "🐮", "🐔", "🦆", "🐟", "🦊", "🐝", "🌻", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
+};
+static const char *kb_emo_flags[] = {
+    "🇫🇷", "🇧🇪", "🇨🇭", "🇱🇺", "🇨🇦", "🇩🇪", "🇬🇧", "🇮🇪", "🇪🇸", "🇵🇹", "\n",
+    "🇮🇹", "🇳🇱", "🇦🇹", "🇵🇱", "🇨🇿", "🇸🇪", "🇳🇴", "🇩🇰", "🇫🇮", "🇬🇷", "\n",
+    "🇺🇦", "🇺🇸", "🇯🇵", "🇦🇺", "🇧🇷", "🇲🇦", "🇩🇿", "🇹🇳", "🇸🇳", "🇪🇺", "\n",
+    LV_SYMBOL_DOWN, "abc", "😀", "👍", "❤", "🚗", "🍺", "🇫🇷", KB_BS, LV_SYMBOL_OK, ""
+};
+static const char **kb_emo_pages[] = { kb_emo_smile, kb_emo_hand, kb_emo_heart, kb_emo_travel, kb_emo_things, kb_emo_flags };
+#define KB_EMO_PAGES 6
+static int kb_emo_page;
+#define K_FN  (LV_KEYBOARD_CTRL_BUTTON_FLAGS)                        /* dark, on release, no repeat */
+#define K_L   (LV_BUTTONMATRIX_CTRL_NO_REPEAT | 2)                    /* letter: long press = accents */
+#define K_BS  (LV_BUTTONMATRIX_CTRL_CHECKED | 3)                      /* backspace: on press, repeats */
 static const lv_buttonmatrix_ctrl_t kb_ctrl_txt[] = {
-    K_SP, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_SP,
-    K_SP | 1, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_SP, K_SP, 1, 5, 1, 1, LV_KEYBOARD_CTRL_BUTTON_FLAGS | 2,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_FN | 3, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_BS,
+    K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 8, K_L, K_FN | 4,
 };
 static const lv_buttonmatrix_ctrl_t kb_ctrl_num[] = {
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_SP,
-    K_SP, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_SP, K_SP, 1, 5, 1, 1, LV_KEYBOARD_CTRL_BUTTON_FLAGS | 2,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, LV_BUTTONMATRIX_CTRL_CHECKED | 4,
+    K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 8, K_L, K_FN | 4,
 };
 static const lv_buttonmatrix_ctrl_t kb_ctrl_emoji[] = {
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N, K_N,
-    K_SP, K_SP | 2, 5, K_SP | 2, LV_KEYBOARD_CTRL_BUTTON_FLAGS | 2,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
+    K_FN | 3, K_FN | 3, K_FN | 2, K_FN | 2, K_FN | 2, K_FN | 2, K_FN | 2, K_FN | 2, K_BS, K_FN | 3,
 };
 
-/* our own key handler: the emoji layer key, then LVGL's default behaviour */
+/* long press: the variants of the key just typed */
+static const char *const kb_vars[][6] = {
+    { "e", "é", "è", "ê", "ë" }, { "a", "à", "â", "æ", "ä" }, { "u", "ù", "û", "ü" }, { "i", "î", "ï" },
+    { "o", "ô", "ö", "œ" }, { "c", "ç" }, { "y", "ÿ" }, { "n", "ñ" },
+    { "E", "É", "È", "Ê", "Ë" }, { "A", "À", "Â", "Æ", "Ä" }, { "U", "Ù", "Û", "Ü" }, { "I", "Î", "Ï" },
+    { "O", "Ô", "Ö", "Œ" }, { "C", "Ç" }, { "Y", "Ÿ" }, { "N", "Ñ" },
+    { "'", "’", "\"", "«", "»" }, { ".", "…", "!", "?" }, { ",", ";", ":" }, { "-", "–", "—" },
+    { "?", "¿" }, { "!", "¡" }, { "0", "°" }, { "€", "$", "£" },
+};
+
+static char kb_last[8];                /* text of the key typed last (its variants) */
+static int kb_caps;                    /* 1 = next letter only (shift), 2 = caps lock */
+static uint32_t kb_shift_at;
+static lv_obj_t *kp_pop, *kp_kb, *kp_cell[5];
+static const char *const *kp_list;
+static int kp_n, kp_sel, kp_x0, kp_cw;
+
+static void kp_close(void)
+{
+    if(kp_pop) lv_obj_delete(kp_pop);
+    kp_pop = 0;
+}
+
+static void kp_select(int i)
+{
+    if(i < 0) i = 0;
+    if(i >= kp_n) i = kp_n - 1;
+    for(int k = 0; k < kp_n; k++) {
+        lv_obj_set_style_bg_color(kp_cell[k], k == i ? COL_ACCENT : COL_PANEL2, 0);
+        lv_obj_set_style_bg_opa(kp_cell[k], k == i ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    }
+    kp_sel = i;
+}
+
+static void kp_open(lv_obj_t *kb, const lv_point_t *p)
+{
+    kp_close();
+    for(unsigned v = 0; v < sizeof(kb_vars) / sizeof(kb_vars[0]); v++) {
+        if(strcmp(kb_vars[v][0], kb_last)) continue;
+        kp_list = kb_vars[v] + 1;
+        for(kp_n = 0; kp_n < 5 && kp_list[kp_n]; kp_n++) ;
+        break;
+    }
+    if(!kp_list || !kp_n) return;
+    kp_kb = kb;
+    kp_cw = SCR_W >= 480 ? 42 : 32;
+    int w = kp_n * kp_cw + 8, h = SCR_W >= 480 ? 46 : 40;
+    kp_pop = ui_plain(lv_layer_top());
+    lv_obj_set_size(kp_pop, w, h);
+    lv_obj_set_style_bg_color(kp_pop, COL_PANEL, 0);
+    lv_obj_set_style_bg_opa(kp_pop, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(kp_pop, 10, 0);
+    lv_obj_set_style_border_width(kp_pop, 1, 0);
+    lv_obj_set_style_border_color(kp_pop, COL_PANEL2, 0);
+    lv_obj_set_style_shadow_width(kp_pop, 12, 0);
+    lv_obj_set_style_shadow_opa(kp_pop, LV_OPA_50, 0);
+    int x = p->x - kp_cw / 2 - 4, y = p->y - h - 26;
+    if(x + w > SCR_W - 2) x = SCR_W - 2 - w;
+    if(x < 2) x = 2;
+    if(y < 2) y = 2;
+    lv_obj_set_pos(kp_pop, x, y);
+    kp_x0 = x + 4;
+    for(int k = 0; k < kp_n; k++) {
+        kp_cell[k] = ui_plain(kp_pop);
+        lv_obj_set_size(kp_cell[k], kp_cw - 2, h - 8);
+        lv_obj_set_pos(kp_cell[k], 4 + k * kp_cw, 4);
+        lv_obj_set_style_radius(kp_cell[k], 7, 0);
+        lv_obj_center(ui_label(kp_cell[k], &tt_font_20, COL_TEXT, kp_list[k]));
+    }
+    kp_select(0);
+}
+
+static void kb_press_cb(lv_event_t *e)
+{
+    lv_event_code_t c = lv_event_get_code(e);
+    lv_obj_t *kb = lv_event_get_target(e);
+    lv_point_t p;
+    lv_indev_t *in = lv_indev_active();
+    if(in) lv_indev_get_point(in, &p);
+    if(c == LV_EVENT_LONG_PRESSED) {
+        if(in && kb_last[0] && lv_buttonmatrix_get_selected_button(kb) != LV_BUTTONMATRIX_BUTTON_NONE) {
+            kp_list = 0;
+            kp_open(kb, &p);
+        }
+    } else if(c == LV_EVENT_PRESSING) {
+        if(kp_pop && in) kp_select((p.x - kp_x0) / kp_cw);
+    } else if(c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
+        if(kp_pop && kp_sel >= 0) {
+            lv_obj_t *ta = lv_keyboard_get_textarea(kp_kb);
+            if(ta) { lv_textarea_delete_char(ta); lv_textarea_add_text(ta, kp_list[kp_sel]); }
+        }
+        kp_close();
+    }
+}
+
+/* our own key handler: shift, layers, emoji key, then LVGL's default behaviour */
 static lv_keyboard_mode_t kb_prev_mode = LV_KEYBOARD_MODE_TEXT_LOWER;
 static void kb_key_cb(lv_event_t *e)
 {
@@ -241,17 +373,85 @@ static void kb_key_cb(lv_event_t *e)
     uint32_t id = lv_buttonmatrix_get_selected_button(kb);
     if(id == LV_BUTTONMATRIX_BUTTON_NONE) return;
     const char *t = lv_buttonmatrix_get_button_text(kb, id);
-    if(t && !strcmp(t, LV_SYMBOL_DOWN)) { lv_obj_send_event(kb, LV_EVENT_CANCEL, 0); return; }
-    if(t && !strcmp(t, "😀")) {
-        kb_prev_mode = lv_keyboard_get_mode(kb);
+    if(!t) return;
+    kb_last[0] = 0;
+    lv_keyboard_mode_t mode = lv_keyboard_get_mode(kb);
+    if(!strcmp(t, LV_SYMBOL_DOWN)) { lv_obj_send_event(kb, LV_EVENT_CANCEL, 0); return; }
+    if(!strcmp(t, KB_UP)) {                           /* tap: one capital, double tap: caps lock */
+        uint32_t now = tt_ms();
+        if(mode == LV_KEYBOARD_MODE_TEXT_LOWER) { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_UPPER); kb_caps = 1; }
+        else if(kb_caps == 1 && now - kb_shift_at < 450) kb_caps = 2;
+        else { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER); kb_caps = 0; }
+        kb_shift_at = now;
+        return;
+    }
+    if(!strcmp(t, "123")) { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_SPECIAL); return; }
+    if(mode == LV_KEYBOARD_MODE_USER_1) {             /* a category key: its page */
+        for(int i = 0; i < KB_EMO_PAGES; i++) if(!strcmp(t, kb_emo_pages[0][35 + i])) {   /* 30 emoji + 3 "\n", DOWN, abc, then the categories */
+            kb_emo_page = i;
+            lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[i], kb_ctrl_emoji);
+            return;
+        }
+    }
+    if(!strcmp(t, "😀")) {
+        kb_prev_mode = mode;
+        lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[kb_emo_page], kb_ctrl_emoji);
         lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_USER_1);
         return;
     }
-    if(t && !strcmp(t, "abc") && lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_USER_1) {
-        lv_keyboard_set_mode(kb, kb_prev_mode == LV_KEYBOARD_MODE_SPECIAL ? LV_KEYBOARD_MODE_TEXT_LOWER : kb_prev_mode);
+    if(!strcmp(t, "abc")) {
+        lv_keyboard_set_mode(kb, mode == LV_KEYBOARD_MODE_USER_1 && kb_prev_mode == LV_KEYBOARD_MODE_TEXT_UPPER ?
+                             LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER);
         return;
     }
     lv_keyboard_def_event_cb(e);
+    if(!strcmp(t, KB_BS)) {                          /* half a flag left: remove the other half */
+        lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+        const char *x = ta ? lv_textarea_get_text(ta) : 0;
+        int cur = ta ? (int)lv_textarea_get_cursor_pos(ta) : 0, nri = 0;
+        if(x) {
+            uint32_t cps[64]; int n = 0, k = 0;
+            for(const uint8_t *q = (const uint8_t *)x; *q && k < cur; k++) {   /* code points before the cursor */
+                uint32_t c = *q++;
+                int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+                c &= more == 3 ? 0x07 : more == 2 ? 0x0F : more == 1 ? 0x1F : 0x7F;
+                while(more-- && (*q & 0xC0) == 0x80) c = c << 6 | (*q++ & 0x3F);
+                cps[n++ % 64] = c;
+            }
+            for(int j = n - 1; j >= 0 && n - j <= 64 && cps[j % 64] >= 0x1F1E6 && cps[j % 64] <= 0x1F1FF; j--) nri++;
+            if(nri % 2) lv_textarea_delete_char(ta);
+        }
+    }
+    if(strlen(t) < sizeof(kb_last) && strcmp(t, KB_BS) && strcmp(t, LV_SYMBOL_OK)) strcpy(kb_last, t);
+    if(mode == LV_KEYBOARD_MODE_TEXT_UPPER && kb_caps == 1 && t[0] >= 'A' && t[0] <= 'Z') {
+        lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER);   /* one capital only */
+        kb_caps = 0;
+    }
+}
+
+static lv_obj_t *make_keyboard(lv_obj_t *page, lv_obj_t *ta)
+{
+    lv_obj_t *kb = lv_keyboard_create(page);
+    lv_obj_set_size(kb, SCR_W, CONTENT_H * 54 / 100);
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_text_font(kb, &tt_font_14, 0);
+    lv_obj_set_style_text_font(kb, SCR_W >= 480 ? &tt_font_20 : &tt_font_14, LV_PART_ITEMS);
+    lv_obj_set_style_pad_all(kb, 3, 0);
+    lv_obj_set_style_pad_gap(kb, 4, 0);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, kb_lower, kb_ctrl_txt);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, kb_upper, kb_ctrl_txt);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_SPECIAL, kb_num, kb_ctrl_num);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[kb_emo_page], kb_ctrl_emoji);
+    lv_obj_remove_event_cb(kb, lv_keyboard_def_event_cb);
+    lv_obj_add_event_cb(kb, kb_key_cb, LV_EVENT_VALUE_CHANGED, 0);
+    lv_obj_add_event_cb(kb, kb_press_cb, LV_EVENT_LONG_PRESSED, 0);
+    lv_obj_add_event_cb(kb, kb_press_cb, LV_EVENT_PRESSING, 0);
+    lv_obj_add_event_cb(kb, kb_press_cb, LV_EVENT_RELEASED, 0);
+    lv_obj_add_event_cb(kb, kb_press_cb, LV_EVENT_PRESS_LOST, 0);
+    lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+    kb_caps = 0;
+    lv_keyboard_set_textarea(kb, ta);
+    return kb;
 }
 
 static void ch_layout(void)
@@ -329,18 +529,47 @@ static const char *status_txt(const mc_msg_t *m)
     return "";
 }
 
+/* a channel message nobody repeated after this long gets "non répété" */
+#define REPEAT_WAIT 25
+
+static int msg_late(const mc_msg_t *m)
+{
+    return m->out && !m->conv.is_dm && m->status == MC_ST_SENT && !m->repeats && tz_now_utc() - m->ts > REPEAT_WAIT;
+}
+
+/* what the meta line shows; it is redrawn when this changes */
+static uint32_t msg_sig(const mc_msg_t *m)
+{
+    return m->status | m->repeats << 8 | m->attempt << 16 | m->flood << 20 | msg_late(m) << 21;
+}
+
 static void meta_txt(char *b, int n, const mc_msg_t *m)
 {
     char t[16];
     fmt_time(t, sizeof(t), m->ts, 0);
-    if(m->out && m->conv.is_dm) {                      /* private: tries, flood, ACK time */
-        char x[40] = "";
-        if(m->status == MC_ST_DELIVERED && m->rtt_ms) snprintf(x, sizeof(x), " · %d,%d s", m->rtt_ms / 1000, m->rtt_ms % 1000 / 100);
-        else if(m->status == MC_ST_FAILED && m->attempt) snprintf(x, sizeof(x), " · %d essais", m->attempt + 1);
-        else if(m->attempt) snprintf(x, sizeof(x), " · essai %d/%d", m->attempt + 1, MC_DM_TRIES);
+    if(m->out && m->conv.is_dm) {                      /* private: received or not, tries, flood, ACK time */
+        char x[48] = "";
+        switch(m->status) {
+        case MC_ST_SENDING:   snprintf(x, sizeof(x), "  " ICON_HOURGLASS " envoi"); break;
+        case MC_ST_SENT:      snprintf(x, sizeof(x), "  " LV_SYMBOL_OK " envoyé · en attente"); break;
+        case MC_ST_DELIVERED: snprintf(x, sizeof(x), "  " ICON_CHECK2 " reçu"); break;
+        case MC_ST_FAILED:    snprintf(x, sizeof(x), "  " LV_SYMBOL_WARNING " non reçu"); break;
+        }
+        int k = strlen(x);
+        if(m->status == MC_ST_DELIVERED && m->rtt_ms)
+            snprintf(x + k, sizeof(x) - k, " · %d,%d s", m->rtt_ms / 1000, m->rtt_ms % 1000 / 100);
+        else if(m->status == MC_ST_FAILED && m->attempt) snprintf(x + k, sizeof(x) - k, " · %d essais", m->attempt + 1);
+        else if(m->attempt) snprintf(x + k, sizeof(x) - k, " · essai %d/%d", m->attempt + 1, MC_DM_TRIES);
         if(m->flood && m->status != MC_ST_FAILED) strncat(x, " · flood", sizeof(x) - strlen(x) - 1);
-        snprintf(b, n, "%s%s%s", t, status_txt(m), x);
-    } else if(m->out) snprintf(b, n, "%s%s", t, status_txt(m));
+        snprintf(b, n, "%s%s", t, x);
+    } else if(m->out) {                                /* channel: repeats heard */
+        if(m->status == MC_ST_SENT && m->repeats)
+            snprintf(b, n, "%s  " ICON_TOWER " répété %d×%s%s", t, m->repeats,
+                     m->rep_hops ? " · " : "", m->rep_hops ? hops_txt(m->rep_hops) : "");
+        else if(msg_late(m)) snprintf(b, n, "%s  " LV_SYMBOL_OK " envoyé · pas de répétition", t);
+        else if(m->status == MC_ST_SENT) snprintf(b, n, "%s  " LV_SYMBOL_OK " envoyé", t);
+        else snprintf(b, n, "%s%s", t, status_txt(m));
+    }
     else if(m->hops == MC_HOPS_UNKNOWN) snprintf(b, n, "%s", t);
     else if(m->snr4) snprintf(b, n, "%s · %s · SNR %d", t, msg_hops_txt(m->hops), m->snr4 / 4);
     else snprintf(b, n, "%s · %s", t, msg_hops_txt(m->hops));
@@ -379,7 +608,7 @@ static void ch_bubble(const mc_msg_t *m)
     lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_max_width(b, maxw, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(b, m->out ? lv_color_hex(0x1f6feb) : COL_PANEL2, 0);
+    lv_obj_set_style_bg_color(b, m->out ? COL_MINE : COL_PANEL2, 0);
     lv_obj_set_style_radius(b, 12, 0);
     lv_obj_set_style_pad_hor(b, 10, 0);
     lv_obj_set_style_pad_ver(b, 6, 0);
@@ -406,10 +635,11 @@ static void ch_bubble(const mc_msg_t *m)
     meta_txt(meta, sizeof(meta), m);
     lv_obj_t *mt = ui_label(b, &tt_font_12, m->out ? lv_color_hex(0xc9dcff) : COL_DIM, meta);
     lv_obj_set_style_align(mt, LV_ALIGN_TOP_RIGHT, 0);
+    lv_obj_set_style_max_width(mt, maxw - 20, 0);
     if(m->out) {
-        if(m->status == MC_ST_FAILED) lv_obj_set_style_bg_color(b, lv_color_hex(0x6e2a2a), 0);
+        if(m->status == MC_ST_FAILED) lv_obj_set_style_bg_color(b, COL_FAILED, 0);
         if(ch_nout == CH_MAX) { memmove(ch_out, ch_out + 1, sizeof(ch_out[0]) * (CH_MAX - 1)); ch_nout--; }
-        ch_out[ch_nout].seq = m->seq; ch_out[ch_nout].meta = mt; ch_out[ch_nout].status = m->status;
+        ch_out[ch_nout].seq = m->seq; ch_out[ch_nout].meta = mt; ch_out[ch_nout].sig = msg_sig(m);
         ch_nout++;
     }
 }
@@ -432,13 +662,13 @@ static void ch_update(int force)
             const mc_msg_t *m = mc_msg_at(i);
             if(m->seq < ch_out[k].seq) break;
             if(m->seq != ch_out[k].seq) continue;
-            if(m->status != ch_out[k].status && lv_obj_is_valid(ch_out[k].meta)) {
+            if(msg_sig(m) != ch_out[k].sig && lv_obj_is_valid(ch_out[k].meta)) {
                 char meta[64];
                 meta_txt(meta, sizeof(meta), m);
                 lv_label_set_text(ch_out[k].meta, meta);
                 if(m->status == MC_ST_FAILED)
-                    lv_obj_set_style_bg_color(lv_obj_get_parent(ch_out[k].meta), lv_color_hex(0x6e2a2a), 0);
-                ch_out[k].status = m->status;
+                    lv_obj_set_style_bg_color(lv_obj_get_parent(ch_out[k].meta), COL_FAILED, 0);
+                ch_out[k].sig = msg_sig(m);
             }
             break;
         }
@@ -454,6 +684,8 @@ static void ch_update(int force)
 static char ch_title[40];
 static void ch_tick(void)
 {
+    static uint32_t last;
+    if(tt_ms() - last > 2000) { last = tt_ms(); ch_gen = ~0u; }   /* time-based states ("aucune répétition") */
     ch_update(0);
     const char *n = mc_conv_name(&ch_conv);     /* names may arrive after the page opened */
     if(strcmp(n, ch_title)) { snprintf(ch_title, sizeof(ch_title), "%s", n); ui_retitle(); }
@@ -529,21 +761,7 @@ static void open_chat(const mc_conv_t *c)
     lv_obj_align(ch_left, LV_ALIGN_RIGHT_MID, -56, 0);
     lv_obj_add_flag(ch_left, LV_OBJ_FLAG_HIDDEN);
 
-    ch_kb = lv_keyboard_create(ch_page);
-    lv_obj_set_size(ch_kb, SCR_W, CONTENT_H * 52 / 100);
-    lv_obj_align(ch_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_text_font(ch_kb, &tt_font_14, 0);
-    lv_obj_set_style_text_font(ch_kb, &tt_font_14, LV_PART_ITEMS);
-    lv_obj_set_style_pad_all(ch_kb, 3, 0);
-    lv_obj_set_style_pad_gap(ch_kb, 3, 0);
-    lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_TEXT_LOWER, kb_lower, kb_ctrl_txt);
-    lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_TEXT_UPPER, kb_upper, kb_ctrl_txt);
-    lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_SPECIAL, kb_num, kb_ctrl_num);
-    lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_USER_1, kb_emoji, kb_ctrl_emoji);
-    lv_obj_remove_event_cb(ch_kb, lv_keyboard_def_event_cb);
-    lv_obj_add_event_cb(ch_kb, kb_key_cb, LV_EVENT_VALUE_CHANGED, 0);
-    lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_textarea(ch_kb, ch_ta);
+    ch_kb = make_keyboard(ch_page, ch_ta);
     lv_obj_add_event_cb(ch_kb, kb_cb, LV_EVENT_READY, 0);
     lv_obj_add_event_cb(ch_kb, kb_cb, LV_EVENT_CANCEL, 0);
     lv_obj_add_flag(ch_kb, LV_OBJ_FLAG_HIDDEN);
@@ -661,26 +879,6 @@ static void ed_cb(lv_event_t *e)
     } else if(c == LV_EVENT_CANCEL) ui_back();
 }
 
-static lv_obj_t *make_keyboard(lv_obj_t *page, lv_obj_t *ta)
-{
-    lv_obj_t *kb = lv_keyboard_create(page);
-    lv_obj_set_size(kb, SCR_W, CONTENT_H * 52 / 100);
-    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_text_font(kb, &tt_font_14, 0);
-    lv_obj_set_style_text_font(kb, &tt_font_14, LV_PART_ITEMS);
-    lv_obj_set_style_pad_all(kb, 3, 0);
-    lv_obj_set_style_pad_gap(kb, 3, 0);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, kb_lower, kb_ctrl_txt);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, kb_upper, kb_ctrl_txt);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_SPECIAL, kb_num, kb_ctrl_num);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_emoji, kb_ctrl_emoji);
-    lv_obj_remove_event_cb(kb, lv_keyboard_def_event_cb);
-    lv_obj_add_event_cb(kb, kb_key_cb, LV_EVENT_VALUE_CHANGED, 0);
-    lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_textarea(kb, ta);
-    return kb;
-}
-
 static void edit_text(const char *title, const char *init, int max, const char *note, void (*done)(const char *))
 {
     lv_obj_t *p = ui_push_page(title, 0);
@@ -709,7 +907,8 @@ static void edit_text(const char *title, const char *init, int max, const char *
 
 /* ---------------------------------------------------------------- radio page */
 
-static lv_obj_t *r_name, *r_pin, *r_bat, *r_stat, *r_pow_lbl, *r_conn;
+static lv_obj_t *r_name, *r_pin, *r_bat, *r_stat, *r_conn, *r_freq, *r_mod, *r_model, *r_fw, *r_region;
+static int r_was_connected = -1;
 
 static void r_tick(void)
 {
@@ -720,9 +919,16 @@ static void r_tick(void)
     else ui_set_value(r_pin, "aléatoire / désactivé");
     if(mc.batt_mv > 0) ui_set_value(r_bat, "%d,%02d V", mc.batt_mv / 1000, mc.batt_mv % 1000 / 10);
     ui_set_value(r_stat, "%lu reçues · %lu envoyées", (unsigned long)mc.rx_frames, (unsigned long)mc.tx_frames);
+    int bw = mc.bw_hz / 100;
+    ui_set_value(r_freq, "%lu,%03lu MHz", (unsigned long)(mc.freq_khz / 1000), (unsigned long)(mc.freq_khz % 1000));
+    ui_set_value(r_mod, "BW %d,%d kHz · SF%d · CR 4/%d", bw / 10, bw % 10, mc.sf, mc.cr);
+    ui_set_value(r_model, "%s", mc.model[0] ? mc.model : "—");
+    ui_set_value(r_fw, "%s", mc.fw[0] ? mc.fw : "—");
+    if(!mc.region_ok) ui_set_value(r_region, "%s", mc.connected ? "non gérée par la radio" : "—");
+    else if(mc.region[0]) ui_set_value(r_region, "#%s", mc.region);
+    else ui_set_value(r_region, "aucune (tout le réseau)");
 }
 
-static void r_deleted(lv_event_t *e) { (void)e; r_name = 0; }
 static void name_done(const char *t) { mc_set_name(t); toast("Nom envoyé à la radio"); }
 static void r_name_cb(lv_event_t *e)
 {
@@ -800,18 +1006,142 @@ static lv_obj_t *click_item(lv_obj_t *l, const char *icon, const char *txt, cons
     return it;
 }
 
-static void open_radio(lv_event_t *e)
+/* ---------------------------------------------------------------- regions */
+/* Region = flood scope (MeshCore 1.10+): repeaters set up for a region only
+ * repeat floods tagged with it, so a message stays in its area. The names
+ * used before are kept in the flash to pick them again. */
+#define REGIONS_FILE "/mnt/flash/tt-mesh-ui.regions"
+#define MAX_REGIONS  10
+static char regions[MAX_REGIONS][32];
+static int nregions;
+static lv_obj_t *rg_list;
+static char rg_shown[32] = "\1";
+
+static void regions_load(void)
+{
+    char b[MAX_REGIONS * 32];
+    nregions = 0;
+    if(tt_read_file(REGIONS_FILE, b, sizeof(b)) <= 0) return;
+    for(char *p = b; *p && nregions < MAX_REGIONS; ) {
+        char *e = strchr(p, '\n');
+        if(e) *e = 0;
+        if(*p) snprintf(regions[nregions++], 32, "%s", p);
+        if(!e) break;
+        p = e + 1;
+    }
+}
+
+static void regions_add(const char *r)
+{
+    for(int i = 0; i < nregions; i++) if(!strcmp(regions[i], r)) return;
+    if(nregions == MAX_REGIONS) { memmove(regions[0], regions[1], 32 * (MAX_REGIONS - 1)); nregions--; }
+    snprintf(regions[nregions++], 32, "%s", r);
+    int fd = tt_open(REGIONS_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd < 0) return;
+    for(int i = 0; i < nregions; i++) { tt_write(fd, regions[i], strlen(regions[i])); tt_write(fd, "\n", 1); }
+    tt_close(fd);
+    tt_sync();
+}
+
+static void region_pick(const char *r)
+{
+    if(!mc.connected) { toast("Radio non connectée"); return; }
+    while(*r == '#') r++;
+    if(*r) regions_add(r);
+    mc_set_region(r);
+    char b[48];
+    if(*r) snprintf(b, sizeof(b), ICON_PIN "  Région #%s", r); else snprintf(b, sizeof(b), "Plus de région : tout le réseau");
+    toast(b);
+}
+
+static void rg_click(lv_event_t *e)
+{
+    intptr_t i = (intptr_t)lv_event_get_user_data(e);
+    region_pick(i < 0 ? "" : regions[i]);
+}
+static void rg_new_done(const char *t) { region_pick(t); }
+static void rg_new(lv_event_t *e)
 {
     (void)e;
-    lv_obj_t *p = ui_push_page("Radio MeshCore", r_tick);
-    lv_obj_add_event_cb(p, r_deleted, LV_EVENT_DELETE, 0);
-    lv_obj_t *l = ui_list(p);
-    char b[64];
+    if(!mc.connected) { toast("Radio non connectée"); return; }
+    edit_text("Nouvelle région", "", 30, "Le nom de la région, sans # (par exemple « fr » ou « landes »). "
+              "Il doit être celui configuré sur les répéteurs.", rg_new_done);
+}
+
+static void rg_build(void)
+{
+    lv_obj_clean(rg_list);
+    snprintf(rg_shown, sizeof(rg_shown), "%s", mc.region);
+    lv_obj_t *it = ui_list_item(rg_list, ICON_NETWORK, "Aucune : tout le réseau", mc.region[0] ? "" : LV_SYMBOL_OK);
+    lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(it, rg_click, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    if(mc.region[0]) regions_add(mc.region);
+    for(int i = nregions - 1; i >= 0; i--) {
+        char n[36];
+        snprintf(n, sizeof(n), "#%s", regions[i]);
+        it = ui_list_item(rg_list, ICON_PIN, n, strcmp(regions[i], mc.region) ? "" : LV_SYMBOL_OK);
+        lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(it, rg_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    it = ui_list_item(rg_list, LV_SYMBOL_PLUS, "Nouvelle région…", "");
+    lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(it, rg_new, LV_EVENT_CLICKED, 0);
+    ui_list_note(rg_list, "Avec une région, vos messages en flood (canaux, annonces, privés sans chemin) ne sont "
+                          "répétés que par les répéteurs de cette région. Réglage enregistré dans la radio.");
+}
+
+static void rg_tick(void) { if(rg_list && strcmp(rg_shown, mc.region)) rg_build(); }
+static void rg_deleted(lv_event_t *e) { (void)e; rg_list = 0; }
+
+static void open_regions(lv_event_t *e)
+{
+    (void)e;
+    if(!mc.region_ok) { toast(mc.connected ? "Firmware de la radio sans régions" : "Radio non connectée"); return; }
+    regions_load();
+    lv_obj_t *p = ui_push_page("Région", rg_tick);
+    lv_obj_add_event_cb(p, rg_deleted, LV_EVENT_DELETE, 0);
+    rg_list = ui_list(p);
+    rg_build();
+}
+
+/* ---------------------------------------------------------------- radio tab */
+
+static void advert_cb(lv_event_t *e);
+
+/* status card at the top of the Radio tab */
+static void radio_card(lv_obj_t *l)
+{
+    lv_obj_t *h = ui_plain(l);
+    lv_obj_set_size(h, SCR_W, 54);
+    lv_obj_set_style_bg_color(h, COL_PANEL, 0);
+    lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+    m_dot = circle(h, 10, 0x8b98a8);
+    lv_obj_align(m_dot, LV_ALIGN_LEFT_MID, 14, -8);
+    m_name = ui_label(h, &tt_font_14, COL_TEXT, "");
+    lv_obj_align(m_name, LV_ALIGN_TOP_LEFT, 32, 8);
+    m_sub = ui_label(h, &tt_font_12, COL_DIM, "");
+    lv_label_set_long_mode(m_sub, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(m_sub, SCR_W - 32 - 56);
+    lv_obj_align(m_sub, LV_ALIGN_TOP_LEFT, 32, 29);
+    lv_obj_t *adv = circle(h, 36, 0x0e7490);
+    lv_obj_add_flag(adv, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(adv, 6);
+    lv_obj_set_style_bg_color(adv, COL_PANEL2, LV_STATE_PRESSED);
+    lv_obj_align(adv, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_center(ui_label(adv, &tt_font_14, lv_color_white(), ICON_TOWER));
+    lv_obj_add_event_cb(adv, advert_cb, LV_EVENT_CLICKED, 0);
+}
+
+static void radio_fill(lv_obj_t *l)
+{
+    radio_card(l);
+    r_was_connected = mc.connected;
     r_conn = ui_list_item(l, ICON_TOWER, "Radio", "");
     r_name = click_item(l, ICON_USER, "Nom", "", r_name_cb, 0);
-    ui_list_note(l, "Annonces");
-    click_item(l, ICON_TOWER, "Annoncer sur tout le réseau", "flood", r_adv_cb, (void *)1);
-    click_item(l, LV_SYMBOL_WIFI, "Annoncer aux voisins", "0 saut", r_adv_cb, (void *)0);
+    ui_list_note(l, "Annonces et portée");
+    click_item(l, ICON_TOWER, "Annonce à tout le réseau", "", r_adv_cb, (void *)1);
+    click_item(l, LV_SYMBOL_WIFI, "Annonce aux voisins (0 saut)", "", r_adv_cb, (void *)0);
+    r_region = click_item(l, ICON_PIN, "Région", "", open_regions, 0);
     ui_list_switch(l, ICON_PIN, "Position GPS dans les annonces", settings.mesh_gps, r_gps_cb);
     ui_list_note(l, "Radio");
     lv_obj_t *v;
@@ -819,12 +1149,8 @@ static void open_radio(lv_event_t *e)
                                   mc.tx_power, r_pow_cb, &v);
     lv_label_set_text_fmt(v, "%d dBm", mc.tx_power);
     lv_obj_add_event_cb(sl, r_pow_rel, LV_EVENT_RELEASED, 0);
-    r_pow_lbl = v;
-    int bw = mc.bw_hz / 100;
-    snprintf(b, sizeof(b), "%lu,%03lu MHz", (unsigned long)(mc.freq_khz / 1000), (unsigned long)(mc.freq_khz % 1000));
-    ui_list_item(l, ICON_NETWORK, "Fréquence", b);
-    snprintf(b, sizeof(b), "BW %d,%d kHz · SF%d · CR 4/%d", bw / 10, bw % 10, mc.sf, mc.cr);
-    ui_list_item(l, ICON_SLIDERS, "Modulation", b);
+    r_freq = ui_list_item(l, ICON_NETWORK, "Fréquence", "");
+    r_mod = ui_list_item(l, ICON_SLIDERS, "Modulation", "");
     ui_list_note(l, "Bluetooth de la radio");
     r_pin = ui_list_item(l, LV_SYMBOL_BLUETOOTH, "Code PIN", "");
     click_item(l, LV_SYMBOL_REFRESH, "Nouveau code PIN", "", r_pin_cb, 0);
@@ -832,8 +1158,8 @@ static void open_radio(lv_event_t *e)
     ui_list_switch(l, LV_SYMBOL_BELL, "Son : privés et réponses", settings.mesh_sound, r_sound_cb);
     click_item(l, LV_SYMBOL_LOOP, "Resynchroniser contacts et canaux", "", r_sync_cb, 0);
     ui_list_note(l, "Appareil");
-    ui_list_item(l, ICON_CHIP, "Modèle", mc.model);
-    ui_list_item(l, ICON_INFO, "Firmware", mc.fw);
+    r_model = ui_list_item(l, ICON_CHIP, "Modèle", "");
+    r_fw = ui_list_item(l, ICON_INFO, "Firmware", "");
     r_bat = ui_list_item(l, LV_SYMBOL_BATTERY_FULL, "Batterie radio", "—");
     r_stat = ui_list_item(l, ICON_CHART, "Trames", "");
     click_item(l, LV_SYMBOL_POWER, "Redémarrer la radio", "", r_reboot_cb, 0);
@@ -967,14 +1293,17 @@ static void tabs_update(void)
         if(mc.contacts[i].type == MC_T_CHAT) { nct++; unread += mc.contacts[i].unread; } else nrp++;
     }
     char b[48];
-    if(unread) snprintf(b, sizeof(b), ICON_COMMENTS "  Discussions (%d)", unread);
-    else snprintf(b, sizeof(b), ICON_COMMENTS "  Discussions");
+    int big = SCR_W >= 480;
+    if(unread) snprintf(b, sizeof(b), ICON_COMMENTS "  %s%d", big ? "Discussions " : "", unread);
+    else snprintf(b, sizeof(b), ICON_COMMENTS "%s", big ? "  Discussions" : "");
     lv_label_set_text(m_tab_lbl[0], b);
-    snprintf(b, sizeof(b), ICON_USER "  Contacts %d", nct);
+    snprintf(b, sizeof(b), ICON_USER "  %s%d", big ? "Contacts " : "", nct);
     lv_label_set_text(m_tab_lbl[1], b);
-    snprintf(b, sizeof(b), ICON_TOWER "  Relais %d", nrp);
+    snprintf(b, sizeof(b), ICON_TOWER "  %s%d", big ? "Relais " : "", nrp);
     lv_label_set_text(m_tab_lbl[2], b);
-    for(int i = 0; i < 3; i++) {
+    /* Radio tab: its dot says connected or not */
+    lv_obj_set_style_bg_color(m_tdot, mc.connected ? COL_OK : COL_BAD, 0);
+    for(int i = 0; i < NTABS; i++) {
         lv_obj_set_style_text_color(m_tab_lbl[i], i == m_tab ? COL_TEXT : COL_DIM, 0);
         lv_obj_set_style_border_color(m_tabo[i], i == m_tab ? COL_ACCENT : COL_BAR, 0);
     }
@@ -982,6 +1311,7 @@ static void tabs_update(void)
 
 static void head_update(void)
 {
+    if(!m_dot) return;
     lv_obj_set_style_bg_color(m_dot, mc.connected ? COL_OK : COL_BAD, 0);
     lv_label_set_text(m_name, mc.connected ? (mc.name[0] ? mc.name : "Radio MeshCore") : "Radio non connectée");
     char b[96];
@@ -1000,8 +1330,10 @@ static void head_update(void)
 static void list_rebuild(void)
 {
     int32_t y = lv_obj_get_scroll_y(m_list);
+    m_dot = 0; r_name = 0;
     lv_obj_clean(m_list);
     if(m_tab == TAB_CHATS) build_chats();
+    else if(m_tab == TAB_RADIO) radio_fill(m_list);
     else build_contacts(m_tab == TAB_REPEATERS);
     lv_obj_update_layout(m_list);
     lv_obj_scroll_to_y(m_list, y, LV_ANIM_OFF);
@@ -1029,39 +1361,14 @@ static void advert_cb(lv_event_t *e)
 
 static void mesh_build(lv_obj_t *page)
 {
-    lv_obj_t *h = ui_plain(page);
-    lv_obj_set_size(h, SCR_W, HEAD_H);
-    lv_obj_set_style_bg_color(h, COL_PANEL, 0);
-    lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(h, COL_PANEL2, LV_STATE_PRESSED);
-    lv_obj_add_flag(h, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(h, open_radio, LV_EVENT_CLICKED, 0);
-    m_dot = circle(h, 10, 0x8b98a8);
-    lv_obj_align(m_dot, LV_ALIGN_LEFT_MID, 14, -8);
-    m_name = ui_label(h, &tt_font_14, COL_TEXT, "");
-    lv_obj_align(m_name, LV_ALIGN_TOP_LEFT, 32, 5);
-    m_sub = ui_label(h, &tt_font_12, COL_DIM, "");
-    lv_label_set_long_mode(m_sub, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(m_sub, SCR_W - 32 - 60);
-    lv_obj_t *chev = ui_label(h, &tt_font_14, COL_DIM, LV_SYMBOL_RIGHT);
-    lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -54, 0);
-    lv_obj_align(m_sub, LV_ALIGN_TOP_LEFT, 32, 25);
-    lv_obj_t *adv = circle(h, 34, 0x0e7490);
-    lv_obj_add_flag(adv, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(adv, 6);
-    lv_obj_set_style_bg_color(adv, COL_PANEL2, LV_STATE_PRESSED);
-    lv_obj_align(adv, LV_ALIGN_RIGHT_MID, -10, 0);
-    lv_obj_center(ui_label(adv, &tt_font_14, lv_color_white(), ICON_TOWER));
-    lv_obj_add_event_cb(adv, advert_cb, LV_EVENT_CLICKED, 0);
-
     lv_obj_t *tabs = ui_plain(page);
     lv_obj_set_size(tabs, SCR_W, TABS_H);
-    lv_obj_set_pos(tabs, 0, HEAD_H);
+    lv_obj_set_pos(tabs, 0, 0);
     lv_obj_set_style_bg_color(tabs, COL_BAR, 0);
     lv_obj_set_style_bg_opa(tabs, LV_OPA_COVER, 0);
-    int tw[3] = { SCR_W * 40 / 100, SCR_W * 30 / 100, 0 };
-    tw[2] = SCR_W - tw[0] - tw[1];
-    for(int i = 0, x = 0; i < 3; x += tw[i], i++) {
+    int tw[NTABS] = { SCR_W * 32 / 100, SCR_W * 24 / 100, SCR_W * 22 / 100, 0 };
+    tw[3] = SCR_W - tw[0] - tw[1] - tw[2];
+    for(int i = 0, x = 0; i < NTABS; x += tw[i], i++) {
         m_tabo[i] = ui_plain(tabs);
         lv_obj_set_size(m_tabo[i], tw[i], TABS_H);
         lv_obj_set_pos(m_tabo[i], x, 0);
@@ -1072,12 +1379,18 @@ static void mesh_build(lv_obj_t *page)
         lv_obj_set_style_bg_opa(m_tabo[i], LV_OPA_COVER, LV_STATE_PRESSED);
         lv_obj_add_event_cb(m_tabo[i], tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         m_tab_lbl[i] = ui_label(m_tabo[i], SCR_W >= 480 ? &tt_font_14 : &tt_font_12, COL_DIM, "");
+
         lv_obj_center(m_tab_lbl[i]);
     }
 
+    lv_label_set_text(m_tab_lbl[3], "Radio");
+    lv_obj_align(m_tab_lbl[3], LV_ALIGN_CENTER, 7, 0);
+    m_tdot = circle(m_tabo[3], 8, 0x8b98a8);
+    lv_obj_align_to(m_tdot, m_tab_lbl[3], LV_ALIGN_OUT_LEFT_MID, -6, 0);
+
     m_list = ui_plain(page);
-    lv_obj_set_size(m_list, SCR_W, CONTENT_H - HEAD_H - TABS_H);
-    lv_obj_set_pos(m_list, 0, HEAD_H + TABS_H);
+    lv_obj_set_size(m_list, SCR_W, LIST_H);
+    lv_obj_set_pos(m_list, 0, TABS_H);
     lv_obj_add_flag(m_list, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(m_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(m_list, LV_SCROLLBAR_MODE_ACTIVE);
@@ -1088,6 +1401,14 @@ static void mesh_build(lv_obj_t *page)
 static void mesh_tick(void)
 {
     head_update();
+    if(m_tab == TAB_RADIO) {                       /* live values; rebuilt only when the radio comes or goes */
+        r_tick();
+        if(m_gen == mc.gen) return;
+        tabs_update();
+        m_gen = mc.gen;
+        if(r_was_connected != mc.connected && !lv_obj_is_scrolling(m_list)) list_rebuild();
+        return;
+    }
     if(m_gen == mc.gen) return;
     tabs_update();
     /* contacts move a lot (adverts): rebuild at most every 3 s, and not under the finger */
@@ -1121,18 +1442,29 @@ static void sim_send_timer(lv_timer_t *t)
     ch_do_send();
 }
 
-/* simulator views: 16 discussions, 17 contacts, 18 repeaters, 19 chat, 20 chat + keyboard, 21 chat + send, 22 emoji keyboard, 23 radio, 24 node, 25 private + retries */
+/* simulator views: 16 discussions, 17 contacts, 18 repeaters, 19 chat, 20 chat + keyboard, 21 chat + send,
+ * 22 emoji keyboard, 23 radio tab, 24 node, 25 private + retries, 26 regions, 27 accents (long press), 28 digits */
 void mesh_sim(int view)
 {
     if(view == 17 || view == 18) { m_tab = view - 16; tabs_update(); list_rebuild(); }
+    if(view == 26) { regions_load(); open_regions(0); return; }
     if(view == 21) { lv_timer_create(sim_send_timer, 100, 0); return; }
-    if(view == 23) { open_radio(0); return; }
+    if(view == 23) { m_tab = TAB_RADIO; tabs_update(); list_rebuild(); return; }
     if(view == 25) { lv_timer_create(sim_dm_timer, 100, 0); return; }
     if(view == 24) { open_details(&mc.contacts[0]); return; }
     if(view >= 19) {
         mc_conv_t c = { 0, 0, { 0 } };
         open_chat(&c);
         if(view == 20) { lv_textarea_set_text(ch_ta, "On se retrouve à 18 h"); kb_show(1); }
-        if(view == 22) { lv_textarea_set_text(ch_ta, "Bravo 👏🎉"); kb_show(1); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_USER_1); }
+        if(view == 22) { lv_textarea_set_text(ch_ta, "Allez les Bleus 🇫🇷🎉👏"); kb_show(1); kb_emo_page = 5; lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[5], kb_ctrl_emoji); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_USER_1); }
+        if(view == 27) {                               /* long press on e: the accents */
+            lv_textarea_set_text(ch_ta, "On se retrouve à la fête");
+            kb_show(1);
+            strcpy(kb_last, "e");
+            lv_point_t p = { SCR_W * 25 / 100, lv_obj_get_y(ch_kb) + 30 };
+            kp_open(ch_kb, &p);
+            kp_select(1);
+        }
+        if(view == 28) { lv_textarea_set_text(ch_ta, "Rendez-vous à 18 h"); kb_show(1); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_SPECIAL); }
     }
 }

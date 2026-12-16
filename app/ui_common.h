@@ -16,23 +16,26 @@ LV_FONT_DECLARE(tt_font_20)
 LV_FONT_DECLARE(tt_font_32)
 LV_FONT_DECLARE(tt_font_clock)
 
-#define COL_BG      lv_color_hex(0x0d1117)
-#define COL_BAR     lv_color_hex(0x05080c)
-#define COL_PANEL   lv_color_hex(0x161d27)
-#define COL_PANEL2  lv_color_hex(0x1f2933)
-#define COL_TEXT    lv_color_hex(0xe6edf3)
-#define COL_DIM     lv_color_hex(0x8b98a8)
-#define COL_ACCENT  lv_color_hex(0x2f81f7)
-#define COL_OK      lv_color_hex(0x3fb950)
-#define COL_WARN    lv_color_hex(0xd29922)
-#define COL_BAD     lv_color_hex(0xf85149)
+/* palette (0.9.0): slate blue rather than near-black, softer and a bit lighter */
+#define COL_BG      lv_color_hex(0x182231)
+#define COL_BAR     lv_color_hex(0x101824)
+#define COL_PANEL   lv_color_hex(0x223047)
+#define COL_PANEL2  lv_color_hex(0x2e3f5a)
+#define COL_TEXT    lv_color_hex(0xf1f5fb)
+#define COL_DIM     lv_color_hex(0xa3b2c7)
+#define COL_ACCENT  lv_color_hex(0x4c9bff)
+#define COL_OK      lv_color_hex(0x4ade80)
+#define COL_WARN    lv_color_hex(0xf5b942)
+#define COL_BAD     lv_color_hex(0xff6b6b)
+#define COL_MINE    lv_color_hex(0x3b82f6)   /* our message bubbles */
+#define COL_FAILED  lv_color_hex(0x9b3f48)
 
 extern int ui_scr_w, ui_scr_h;          /* set from the framebuffer before ui_init() */
 #define SCR_W     ui_scr_w
 #define SCR_H     ui_scr_h
 #define DW        (SCR_W - 320)            /* extra width over the ONE's 320x240 */
 #define DH        (SCR_H - 240)            /* extra height */
-#define STATUS_H  24
+#define STATUS_H  (SCR_H >= 272 ? 32 : 26)   /* tall enough to touch */
 #define CONTENT_H (SCR_H - STATUS_H)
 
 /* Font Awesome 5 icons added by tools/mkfonts.sh (UTF-8) */
