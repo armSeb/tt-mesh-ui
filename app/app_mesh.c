@@ -12,6 +12,7 @@
 #include "tt_sys.h"
 #include "audio.h"
 #include "gps.h"
+#include "emoji.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -93,7 +94,8 @@ static const char *msg_hops_txt(int v) { return hops_txt_ex(v, "routé", 0); }
 
 static void toast(const char *txt)
 {
-    lv_obj_t *t = ui_label(lv_layer_top(), &tt_font_14, COL_TEXT, txt);
+    lv_obj_t *t = ui_label(lv_layer_top(), &tt_font_14, COL_TEXT, "");
+    emoji_label_set_text(t, txt);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(t, SCR_W - 30, 0);
     lv_obj_set_style_max_height(t, 34, 0);
@@ -134,11 +136,13 @@ static lv_obj_t *row(lv_obj_t *list, const char *av_txt, const lv_font_t *av_fon
     lv_obj_center(ui_label(av, av_font, lv_color_white(), av_txt));
 
     int tw = SCR_W - 56 - 66;
-    lv_obj_t *t = ui_label(r, &tt_font_14, COL_TEXT, title);
+    lv_obj_t *t = ui_label(r, &tt_font_14, COL_TEXT, "");
+    emoji_label_set_text(t, title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_size(t, tw, 18);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 56, 7);
-    lv_obj_t *s = ui_label(r, &tt_font_12, badge ? COL_TEXT : COL_DIM, sub);
+    lv_obj_t *s = ui_label(r, &tt_font_12, badge ? COL_TEXT : COL_DIM, "");
+    emoji_label_set_text(s, sub);
     lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
     lv_obj_set_size(s, tw + (badge ? 30 : 56), 16);
     lv_obj_align(s, LV_ALIGN_TOP_LEFT, 56, 27);
@@ -194,21 +198,21 @@ static const char *kb_lower[] = {
     "a", "z", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
     "q", "s", "d", "f", "g", "h", "j", "k", "l", "m", "\n",
     KB_UP, "w", "x", "c", "v", "b", "n", "'", KB_BS, "\n",
-    LV_SYMBOL_DOWN, "123", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
+    LV_SYMBOL_DOWN, "123", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
 };
 static const char *kb_upper[] = {
     "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
     "Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", "\n",
     KB_UP, "W", "X", "C", "V", "B", "N", "'", KB_BS, "\n",
-    LV_SYMBOL_DOWN, "123", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
+    LV_SYMBOL_DOWN, "123", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
 };
 static const char *kb_num[] = {
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
     "-", "/", ":", ";", "(", ")", "€", "&", "@", "\"", "\n",
     "_", "?", "!", "%", "+", "=", "*", "#", KB_BS, "\n",
-    LV_SYMBOL_DOWN, "abc", "😀", ",", " ", ".", LV_SYMBOL_OK, ""
+    LV_SYMBOL_DOWN, "abc", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
 };
-/* emoji layer: six pages, the category keys at the bottom (Noto Color Emoji) */
+/* emoji layer: six pages, the category keys at the bottom (Twemoji, app/emoji.c) */
 static const char *kb_emo_smile[] = {
     "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "\n",
     "🙂", "😉", "😌", "😍", "🥰", "😘", "😋", "😛", "😜", "🤪", "\n",
@@ -255,13 +259,13 @@ static const lv_buttonmatrix_ctrl_t kb_ctrl_txt[] = {
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
     K_FN | 3, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_BS,
-    K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 8, K_L, K_FN | 4,
+    K_FN | 3, K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 7, K_L, K_FN | 4,
 };
 static const lv_buttonmatrix_ctrl_t kb_ctrl_num[] = {
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, LV_BUTTONMATRIX_CTRL_CHECKED | 4,
-    K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 8, K_L, K_FN | 4,
+    K_FN | 3, K_FN | 3, K_FN | 3, K_FN | 3, K_L, LV_BUTTONMATRIX_CTRL_NO_REPEAT | 7, K_L, K_FN | 4,
 };
 static const lv_buttonmatrix_ctrl_t kb_ctrl_emoji[] = {
     K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L, K_L,
@@ -365,6 +369,65 @@ static void kb_press_cb(lv_event_t *e)
     }
 }
 
+/* quick messages (as on the T-Watch Ultra): the 💬 key */
+static const char *const kb_quick[] = {
+    "OK 👍", "Oui", "Non", "Bien reçu ✅", "J'arrive", "Je suis en route 🚗",
+    "J'arrive dans 10 min", "Je te rappelle", "Où es-tu ?", "Tout va bien 🙂", "Merci 🙏", "Besoin d'aide !",
+};
+static lv_obj_t *qk_pop, *qk_ta;
+
+static void qk_close(void) { if(qk_pop) lv_obj_delete(qk_pop); qk_pop = 0; }
+static void qk_pick(lv_event_t *e)
+{
+    const char *t = kb_quick[(intptr_t)lv_event_get_user_data(e)];
+    if(qk_ta) {
+        const char *cur = lv_textarea_get_text(qk_ta);
+        if(cur[0] && cur[strlen(cur) - 1] != ' ') lv_textarea_add_text(qk_ta, " ");
+        lv_textarea_add_text(qk_ta, t);
+    }
+    qk_close();
+}
+static void qk_bg(lv_event_t *e) { if(lv_event_get_target(e) == qk_pop) qk_close(); }
+
+static void qk_open(lv_obj_t *ta)
+{
+    qk_close();
+    qk_ta = ta;
+    qk_pop = ui_plain(lv_layer_top());
+    lv_obj_set_size(qk_pop, SCR_W, SCR_H);
+    lv_obj_set_style_bg_color(qk_pop, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(qk_pop, LV_OPA_50, 0);
+    lv_obj_add_flag(qk_pop, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(qk_pop, qk_bg, LV_EVENT_CLICKED, 0);
+    lv_obj_t *c = ui_plain(qk_pop);
+    int w = SCR_W >= 480 ? 380 : 280;
+    lv_obj_set_size(c, w, SCR_H - 40);
+    lv_obj_center(c);
+    lv_obj_set_style_bg_color(c, COL_PANEL, 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(c, 12, 0);
+    lv_obj_set_style_pad_all(c, 6, 0);
+    lv_obj_set_style_pad_row(c, 4, 0);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(c, LV_DIR_VER);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW_WRAP);
+    for(unsigned i = 0; i < sizeof(kb_quick) / sizeof(kb_quick[0]); i++) {
+        lv_obj_t *b = ui_plain(c);
+        lv_obj_set_size(b, (w - 12 - 6) / 2, 38);
+        lv_obj_set_style_bg_color(b, COL_PANEL2, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(b, COL_ACCENT, LV_STATE_PRESSED);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(b, qk_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *l = ui_label(b, SCR_W >= 480 ? &tt_font_14 : &tt_font_12, COL_TEXT, "");
+        emoji_label_set_text(l, kb_quick[i]);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(l, (w - 12 - 6) / 2 - 12);
+        lv_obj_center(l);
+    }
+}
+
 /* our own key handler: shift, layers, emoji key, then LVGL's default behaviour */
 static lv_keyboard_mode_t kb_prev_mode = LV_KEYBOARD_MODE_TEXT_LOWER;
 static void kb_key_cb(lv_event_t *e)
@@ -386,6 +449,7 @@ static void kb_key_cb(lv_event_t *e)
         return;
     }
     if(!strcmp(t, "123")) { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_SPECIAL); return; }
+    if(!strcmp(t, ICON_COMMENTS)) { qk_open(lv_keyboard_get_textarea(kb)); return; }
     if(mode == LV_KEYBOARD_MODE_USER_1) {             /* a category key: its page */
         for(int i = 0; i < KB_EMO_PAGES; i++) if(!strcmp(t, kb_emo_pages[0][35 + i])) {   /* 30 emoji + 3 "\n", DOWN, abc, then the categories */
             kb_emo_page = i;
@@ -484,13 +548,15 @@ static void ch_do_send(void)
 static void send_cb(lv_event_t *e) { (void)e; ch_do_send(); }
 static void msgs_click(lv_event_t *e) { (void)e; kb_show(0); }
 
+static void free_ud(lv_event_t *e) { free(lv_obj_get_user_data(lv_event_get_current_target(e))); }
+
 /* touch a received channel message: answer its author (@[name], like the phone apps) */
 static void reply_cb(lv_event_t *e)
 {
     lv_obj_t *b = lv_event_get_current_target(e);
-    lv_obj_t *n = lv_obj_get_child(b, 0);
+    const char *from = lv_obj_get_user_data(b);       /* the name as sent (not the label's display form) */
     char t[48];
-    snprintf(t, sizeof(t), "@[%s] ", lv_label_get_text(n));
+    snprintf(t, sizeof(t), "@[%s] ", from ? from : "");
     lv_textarea_set_text(ch_ta, t);
     kb_show(1);
 }
@@ -624,11 +690,15 @@ static void ch_bubble(const mc_msg_t *m)
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_bg_color(b, COL_PANEL, LV_STATE_PRESSED);
         lv_obj_add_event_cb(b, reply_cb, LV_EVENT_CLICKED, 0);
-        lv_obj_t *n = ui_label(b, &tt_font_12, lv_color_hex(name_color(m->from)), m->from);
+        lv_obj_set_user_data(b, strdup(m->from));
+        lv_obj_add_event_cb(b, free_ud, LV_EVENT_DELETE, 0);
+        lv_obj_t *n = ui_label(b, &tt_font_12, lv_color_hex(name_color(m->from)), "");
+        emoji_label_set_text(n, m->from);
         lv_label_set_long_mode(n, LV_LABEL_LONG_CLIP);
         lv_obj_set_style_max_width(n, maxw - 20, 0);
     }
-    lv_obj_t *t = ui_label(b, &tt_font_14, COL_TEXT, m->text);
+    lv_obj_t *t = ui_label(b, &tt_font_14, COL_TEXT, "");
+    emoji_label_set_text(t, m->text);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_max_width(t, maxw - 20, 0);
     char meta[64];
@@ -1465,6 +1535,7 @@ void mesh_sim(int view)
             kp_open(ch_kb, &p);
             kp_select(1);
         }
+        if(view == 29) { kb_show(1); qk_open(ch_ta); }
         if(view == 28) { lv_textarea_set_text(ch_ta, "Rendez-vous à 18 h"); kb_show(1); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_SPECIAL); }
     }
 }

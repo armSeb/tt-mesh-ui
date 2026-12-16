@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 16/12/2026, version **0.9.0**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 16/12/2026, version **0.9.1**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -169,6 +169,13 @@ Décision : pas d'assembleur pour l'instant.
   Régions : CMD_SET/GET_DEFAULT_FLOOD_SCOPE (63/64), clé = SHA-256("#nom")[0..15], noms déjà utilisés dans
   `/mnt/flash/tt-mesh-ui.regions`. Barre d'état plus haute (32 px XL, 26 px ONE), palette plus claire
   (bleu ardoise, `COL_MINE`, `COL_FAILED`).
+- 0.9.1 : emojis comme la T-Watch Ultra de Seb (dépôt armSeb/Twatch-ultra, main/emoji.c) : Twemoji
+  (CC BY 4.0), 1949 emojis sans teinte de peau, drapeaux, keycaps, séquences ZWJ, en 18 et 24 px RGB565A8
+  deflate (`app/fonts/tt_emoji_pack.c` par `tools/mkemoji.py`, 2,2 Mo), décompressés à la demande par
+  lodepng (LV_USE_LODEPNG 1), cache de 256 images par taille (`app/emoji.c`). `emoji_text()` remplace
+  les séquences par U+F0000 + index ; à utiliser (emoji_label_set_text) pour tout texte venant du
+  réseau. Les emojis simples et les drapeaux s'affichent aussi sans conversion (zone de saisie, touches).
+  Touche 💬 au clavier : messages rapides de la montre. tt_emoji_color.c (Noto) supprimé.
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
@@ -247,7 +254,7 @@ Décision : pas d'assembleur pour l'instant.
 - Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
   Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
   8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration,
-  16-28 MeshCore (23 onglet Radio, 26 régions, 27 accents, 28 chiffres).
+  16-29 MeshCore (23 onglet Radio, 26 régions, 27 accents, 28 chiffres, 29 messages rapides).
   La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
 - Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
 - LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).

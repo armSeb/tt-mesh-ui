@@ -4,7 +4,7 @@
 # Fonts: Montserrat (OFL) + DejaVu Sans (Bitstream Vera licence) + Font Awesome 5
 # Free (OFL), shipped with LVGL; Noto Emoji monochrome (OFL), from google/fonts.
 # Text is UTF-8 everywhere; glyphs missing from a size fall back to the colour emoji
-# (app/fonts/tt_emoji_color.c, made by tools/mkemoji.py), then to the monochrome emoji font.
+# (app/emoji.c: Twemoji, tt_emoji_18 behind 12/14 px, tt_emoji_24 behind 20 px), then to the monochrome emoji font.
 set -e
 LV=${1:-src/lvgl}/scripts/built_in_font
 EMOJI=${2:-NotoEmoji.ttf}
@@ -26,7 +26,7 @@ conv --size 16 --font "$EMOJI" -r $EMO --lv-font-name tt_font_emoji -o $OUT/tt_f
 for s in 12 14 20; do
   conv --size $s --font $LV/Montserrat-Medium.ttf -r $TXT --font $LV/DejaVuSans.ttf -r $SYM \
        --font $LV/FontAwesome5-Solid+Brands+Regular.woff -r $FA \
-       --lv-fallback tt_emoji_color --lv-font-name tt_font_$s -o $OUT/tt_font_$s.c
+       --lv-fallback $([ $s = 20 ] && echo tt_emoji_24 || echo tt_emoji_18) --lv-font-name tt_font_$s -o $OUT/tt_font_$s.c
 done
 conv --size 32 --font $LV/Montserrat-Medium.ttf -r 0x20-0x7E,0xA0-0x17F,0x20AC \
      --font $LV/FontAwesome5-Solid+Brands+Regular.woff -r $FA --lv-font-name tt_font_32 -o $OUT/tt_font_32.c

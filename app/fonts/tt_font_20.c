@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 20 px
  * Bpp: 4
- * Opts: --no-compress --bpp 4 --format lvgl --lv-include lvgl.h --force-fast-kern-format --size 20 --font src/lvgl/scripts/built_in_font/Montserrat-Medium.ttf -r 0x20-0x7E,0xA0-0x17F,0x218-0x21B,0x400-0x45F,0x490-0x491,0x2010-0x2027,0x2030,0x2039-0x203A,0x20AC,0x2116,0x2122 --font src/lvgl/scripts/built_in_font/DejaVuSans.ttf -r 0x370-0x3FF,0x2190-0x2199,0x2022,0x2605-0x2606,0x2610-0x2612,0x2665,0x2713-0x2718,0x2248,0x2260,0x2264-0x2265 --font src/lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff -r 61441,61448,61451,61452,61453,61457,61459,61461,61465,61468,61473,61478,61479,61480,61502,61507,61512,61515,61516,61517,61521,61522,61523,61524,61543,61544,61550,61552,61553,61556,61559,61560,61561,61563,61587,61589,61636,61637,61639,61641,61664,61671,61674,61683,61724,61732,61787,61931,62016,62017,62018,62019,62020,62087,62099,62212,62189,62810,63426,63650,0xF00A,0xF017,0xF201,0xF05A,0xF0AC,0xF186,0xF185,0xF14E,0xF3FD,0xF1E6,0xF1DE,0xF2DB,0xF6FF,0xF075,0xF3C5,0xF7BF,0xF1AB,0xF254,0xF0F3,0xF1D8,0xF007,0xF519,0xF292,0xF086,0xF560,0xF0C0,0xF4AD --lv-fallback tt_emoji_color --lv-font-name tt_font_20 -o app/fonts/tt_font_20.c
+ * Opts: --no-compress --bpp 4 --format lvgl --lv-include lvgl.h --force-fast-kern-format --size 20 --font src/lvgl/scripts/built_in_font/Montserrat-Medium.ttf -r 0x20-0x7E,0xA0-0x17F,0x218-0x21B,0x400-0x45F,0x490-0x491,0x2010-0x2027,0x2030,0x2039-0x203A,0x20AC,0x2116,0x2122 --font src/lvgl/scripts/built_in_font/DejaVuSans.ttf -r 0x370-0x3FF,0x2190-0x2199,0x2022,0x2605-0x2606,0x2610-0x2612,0x2665,0x2713-0x2718,0x2248,0x2260,0x2264-0x2265 --font src/lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff -r 61441,61448,61451,61452,61453,61457,61459,61461,61465,61468,61473,61478,61479,61480,61502,61507,61512,61515,61516,61517,61521,61522,61523,61524,61543,61544,61550,61552,61553,61556,61559,61560,61561,61563,61587,61589,61636,61637,61639,61641,61664,61671,61674,61683,61724,61732,61787,61931,62016,62017,62018,62019,62020,62087,62099,62212,62189,62810,63426,63650,0xF00A,0xF017,0xF201,0xF05A,0xF0AC,0xF186,0xF185,0xF14E,0xF3FD,0xF1E6,0xF1DE,0xF2DB,0xF6FF,0xF075,0xF3C5,0xF7BF,0xF1AB,0xF254,0xF0F3,0xF1D8,0xF007,0xF519,0xF292,0xF086,0xF560,0xF0C0,0xF4AD --lv-fallback tt_emoji_24 --lv-font-name tt_font_20 -o app/fonts/tt_font_20.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
@@ -11954,7 +11954,7 @@ static lv_font_fmt_txt_dsc_t font_dsc = {
 #endif
 };
 
-extern const lv_font_t tt_emoji_color;
+extern const lv_font_t tt_emoji_24;
 
 
 /*-----------------
@@ -11980,7 +11980,7 @@ lv_font_t tt_font_20 = {
 #endif
     .dsc = &font_dsc,          /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
 #if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
-    .fallback = &tt_emoji_color,
+    .fallback = &tt_emoji_24,
 #endif
     .user_data = NULL,
 };

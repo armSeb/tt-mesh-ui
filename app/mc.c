@@ -977,6 +977,7 @@ void mc_sim(void)
     sim_cmsg(0, t - 2900, 0x42, "Bob 📡: Oui, 2 sauts via le relais, signal correct");
     sim_cmsg(0, t - 1200, 0xFF, "Carole: Test depuis la côte, à plus tard");
     sim_cmsg(1, t - 600, 2, "Alice: Rendez-vous samedi au marché ?");
+    sim_cmsg(0, t - 500, 0x41, "Bob 📡: En famille 👨‍👩‍👧 à la fête 🏳️‍🌈 du village 🇫🇷, table 4️⃣ 👍🏽");
     mc_conv_t c = { 0, 0, { 0 } };
     mc_send_text(&c, "Reçu fort et clair depuis le TomTom 👍");
     { mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - 1) % MC_MAX_MSGS]; m->repeats = 3; m->rep_hops = 1; m->rep_snr4 = 24; }

@@ -36,7 +36,7 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
 * **Paramètres** : affichage, son, veille, GPS (marche/arrêt), Bluetooth, date et heure
   (22 fuseaux, heure d'été automatique UE / USA / Australie / Nouvelle-Zélande), réseau USB,
   à propos (version, mémoire, stockage, durée de fonctionnement...).
-* **UTF-8** partout : latin étendu, cyrillique, grec, symboles, emoji monochromes (Noto Emoji).
+* **UTF-8** partout : latin étendu, cyrillique, grec, symboles, emoji en couleur ([Twemoji](https://github.com/jdecked/twemoji), CC BY 4.0 : drapeaux, séquences ZWJ, keycaps) avec repli sur Noto Emoji monochrome.
   La carte SD est montée avec des noms de fichiers UTF-8.
 * **Réseau USB** : Ethernet USB + telnet, TomTom en `192.168.2.10`, DHCP `192.168.2.100-102`.
 
@@ -83,7 +83,7 @@ Sorties : `out/ttsystem` (image complète) et `out/ttn` (l'interface seule, qu'u
 lance depuis la racine de la carte à la place de la navigation).
 
 Cibles partielles : `make fetch | kernel | busybox | ttui`, `make clean`, `make distclean`.
-Polices : `sh tools/mkfonts.sh src/lvgl NotoEmoji.ttf` (lv_font_conv).
+Polices : `sh tools/mkfonts.sh src/lvgl NotoEmoji.ttf` (lv_font_conv). Emoji couleur : `python3 tools/mkemoji.py …/twemoji/assets/72x72`.
 
 **GitHub Actions** (`.github/workflows/build.yml`) compile chaque push ; un tag `vX.Y.Z` publie
 une release avec `ttsystem`, l'archive et les sommes SHA-256.
