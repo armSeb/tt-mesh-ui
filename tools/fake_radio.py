@@ -86,9 +86,15 @@ def handle(f):
         queue.append(chan_msg(f[2], 1, NOW + 5, 'Alice: Bien reçu le TomTom !'))
         pending_push.append(time.time() + 1.0)
     elif c == 2:                                  # SEND_TXT_MSG
-        log('dm to', f[7:13].hex(), 'text', f[13:].decode())
-        send(bytes([6, 0]) + struct.pack('<II', 0xA1B2C3D4, 3000))
-        pending_push.append(('ack', time.time() + 0.8))
+        text = f[13:].decode()
+        log('dm to', f[7:13].hex(), 'attempt', f[2], 'text', text)
+        ack = 0xA1B2C3D4 if 'perdu' not in text else 0x0BAD0BAD
+        send(bytes([6, 1 if f[2] >= 2 else 0]) + struct.pack('<II', ack, 2000))
+        if 'perdu' not in text:                   # this one never gets its ACK
+            pending_push.append(('ack', time.time() + 0.8))
+    elif c == 13:                                 # RESET_PATH
+        log('reset path', f[1:7].hex())
+        send(bytes([0]))
     elif c == 7:
         send(bytes([0]))
     else:

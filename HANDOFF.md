@@ -1,6 +1,6 @@
 # tt-mesh-ui — fichier de passation
 
-État au 16/12/2026, version **0.8.0**. Ce fichier sert à reprendre le projet dans une nouvelle
+État au 16/12/2026, version **0.8.1**. Ce fichier sert à reprendre le projet dans une nouvelle
 conversation (mode projet) : joindre ce fichier et l'archive `tt-mesh-ui-src.tar.gz`.
 
 ## Le projet en bref
@@ -139,6 +139,16 @@ Décision : pas d'assembleur pour l'instant.
 - Test sans matériel : `python3 tools/fake_radio.py &` puis le simulateur (vues 16-22 : discussions,
   contacts, relais, discussion, clavier, envoi, emoji).
 - Le BLE de la radio peut rester actif (variante `_ble`), mais un seul client doit lire les messages.
+- 0.8.1 : emojis en couleur (`app/fonts/tt_emoji_color.c`, 1402 emojis Noto Color Emoji 16 px RGB565A8,
+  générés par `tools/mkemoji.py` ; ~1 Mo dans le binaire) ; sélecteurs de variante, ZWJ et teintes de
+  peau invisibles. Clavier : touche ▼ et toucher la conversation pour le fermer. Toucher un message de
+  canal = réponse « @[nom] ». Son (ACMD_CHIME) + bandeau sur message privé ou mention, réglable
+  (`mesh_sound=`). Messages privés : 3 essais (le dernier en flood après RESET_PATH), délai = estimation
+  de la radio + 25 %, temps d'ACK affiché. Page Radio (toucher l'en-tête) : nom, annonces flood/0 saut,
+  position GPS dans les annonces (`mesh_gps=`, SET_OTHER_PARAMS + SET_ADVERT_LATLON toutes les 5 min si
+  déplacement), puissance, PIN BLE, redémarrage, resynchro. Fiche d'un nœud : distance/cap, réinitialiser
+  le chemin, supprimer. Heure : sans GPS ni horloge valide, l'heure de la radio (GET_DEVICE_TIME) règle
+  le TomTom ; avec le GPS, l'heure part vers la radio toutes les 30 min.
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
@@ -217,7 +227,7 @@ Décision : pas d'assembleur pour l'instant.
 - Simulateur : `qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue>` puis `python3 tools/shot.py fb.raw x.png`.
   Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
   8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure, 14 carte, 15 calibration,
-  16-22 MeshCore.
+  16-25 MeshCore.
   La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte.
 - Toujours monter `VERSION` à chaque livraison (sinon Seb ne distingue pas les images).
 - LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets **non** cliquables).

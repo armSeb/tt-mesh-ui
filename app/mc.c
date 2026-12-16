@@ -15,6 +15,7 @@
 #include "hw.h"
 #include "tz.h"
 #include "tt_sys.h"
+#include "gps.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@ mc_state_t mc;
 #define CMD_SEND_TXT_MSG          2
 #define CMD_SEND_CHANNEL_TXT_MSG  3
 #define CMD_GET_CONTACTS          4
+#define CMD_GET_DEVICE_TIME       5
 #define CMD_SET_DEVICE_TIME       6
 #define CMD_SEND_SELF_ADVERT      7
 #define CMD_SYNC_NEXT_MESSAGE    10
@@ -34,6 +36,14 @@ mc_state_t mc;
 #define CMD_DEVICE_QUERY         22
 #define CMD_GET_CONTACT_BY_KEY   30
 #define CMD_GET_CHANNEL          31
+#define CMD_SET_ADVERT_NAME       8
+#define CMD_SET_RADIO_TX_POWER   12
+#define CMD_RESET_PATH           13
+#define CMD_SET_ADVERT_LATLON    14
+#define CMD_REMOVE_CONTACT       15
+#define CMD_REBOOT               19
+#define CMD_SET_DEVICE_PIN       37
+#define CMD_SET_OTHER_PARAMS     38
 
 #define RESP_OK                   0
 #define RESP_ERR                  1
@@ -44,6 +54,7 @@ mc_state_t mc;
 #define RESP_SENT                 6
 #define RESP_CONTACT_MSG          7
 #define RESP_CHANNEL_MSG          8
+#define RESP_CURR_TIME            9
 #define RESP_NO_MORE_MESSAGES    10
 #define RESP_BATT_AND_STORAGE    12
 #define RESP_DEVICE_INFO         13
@@ -260,7 +271,7 @@ static cmd_t q[NQ];
 static int qhead, qlen;
 static int busy;                  /* a command is waiting for its answer */
 static cmd_t cur;
-static uint32_t busy_since, last_rx, last_batt, last_query;
+static uint32_t busy_since, last_rx, last_batt, last_query, time_push;
 static int timeouts;
 static int chan_iter;             /* next channel index to ask, -1 done */
 
@@ -351,8 +362,10 @@ static void contact_heard(const uint8_t *key32)
     }
 }
 
+static uint32_t pos_at;
 static void on_connected(void)
 {
+    pos_at = 0;
     mc.connected = 1;
     timeouts = 0;
     snprintf(mc.status, sizeof(mc.status), "radio connectée");
@@ -361,10 +374,10 @@ static void on_connected(void)
     b[0] = CMD_APP_START; b[1] = APP_PROTO_VER;
     memcpy(b + 8, "tt-mesh-ui", 10);
     q_push(b, 18);
-    if(tz_clock_valid()) {                    /* GPS time for the radio's clock (refused if older) */
+    if(tz_clock_valid()) {                    /* our time for the radio's clock (refused if older) */
         b[0] = CMD_SET_DEVICE_TIME; wr32(b + 1, now_utc());
         q_push(b, 5);
-    }
+    } else q_cmd1(CMD_GET_DEVICE_TIME);       /* no time here (no GPS fix, RTC lost): take the radio's */
     mc_refresh();
     q_cmd1(CMD_SYNC_NEXT_MESSAGE);
     q_cmd1(CMD_GET_BATT_AND_STORAGE);
@@ -403,9 +416,15 @@ static void on_msg(const uint8_t *f, int len, int v3, int dm)
     }
     mc_msg_t *m = msg_add(&c, ts ? ts : now_utc(), 0, from, text, tlen);
     m->snr4 = snr4; m->hops = hops;
+    if(!dm && mc.name[0]) {                   /* replies from the apps start with @[name] */
+        char tag[40];
+        snprintf(tag, sizeof(tag), "@[%s]", mc.name);
+        m->mention = strstr(m->text, tag) != 0;
+    }
     uint16_t *u = conv_unread(&c);
     if(u) (*u)++;
     hist_append(m);
+    if(!sim) mesh_notify(m);
 }
 
 static void on_frame(const uint8_t *f, int len)
@@ -436,7 +455,8 @@ static void on_frame(const uint8_t *f, int len)
         break;
     case RESP_SELF_INFO:
         if(len >= 58) {
-            mc.tx_power = f[2];
+            mc.tx_power = f[2]; mc.max_tx = f[3];
+            mc.multi_acks = f[44]; mc.loc_policy = f[45]; mc.telemetry = f[46]; mc.manual_add = f[47];
             memcpy(mc.self_key, f + 4, 32);
             mc.freq_khz = rd32(f + 48); mc.bw_hz = rd32(f + 52);
             mc.sf = f[56]; mc.cr = f[57];
@@ -471,16 +491,51 @@ static void on_frame(const uint8_t *f, int len)
     case RESP_CONTACT_MSG_V3: on_msg(f, len, 1, 1); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
     case RESP_CHANNEL_MSG:    on_msg(f, len, 0, 0); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
     case RESP_CHANNEL_MSG_V3: on_msg(f, len, 1, 0); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
+    case RESP_CURR_TIME:
+        if(len >= 5) {
+            uint32_t t = rd32(f + 1);
+            if(!tz_clock_valid() && !gps.valid && t > 1735689600u) {    /* radio's clock is plausible (> 2025) */
+                struct tt_timeval tv = { (long)t, 0 };
+                tt_settimeofday(&tv);
+                snprintf(mc.status, sizeof(mc.status), "heure réglée par la radio");
+                mc.time_from_radio = 1;
+                mc.gen++;
+            }
+        }
+        break;
     case RESP_BATT_AND_STORAGE:
         if(len >= 3) { mc.batt_mv = f[1] | f[2] << 8; mc.gen++; }
         break;
     case RESP_SENT:
         if(cmd == CMD_SEND_TXT_MSG && len >= 10) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
-            if(m) { m->status = MC_ST_SENT; m->ack = rd32(f + 2); mc.gen++; }
+            if(m) {
+                uint32_t est = rd32(f + 6);
+                m->status = MC_ST_SENT; m->ack = rd32(f + 2); m->flood = f[1];
+                if(est < 2000) est = 2000;
+                if(est > 60000) est = 60000;
+                m->timeout_at = tt_ms() + est + est / 4;   /* the radio's estimate, plus a margin */
+                mc.gen++;
+            }
         }
         break;
     case RESP_OK:
+        if(cmd == CMD_SET_ADVERT_NAME) {
+            int n = cur.len - 1; if(n > 32) n = 32;
+            strz(mc.name, cur.d + 1, n); mc.gen++;
+        } else if(cmd == CMD_SET_RADIO_TX_POWER) { mc.tx_power = cur.d[1]; mc.gen++; }
+        else if(cmd == CMD_SET_DEVICE_PIN) { mc.ble_pin = rd32(cur.d + 1); mc.gen++; }
+        else if(cmd == CMD_SET_OTHER_PARAMS) { mc.loc_policy = cur.d[3]; mc.gen++; }
+        else if(cmd == CMD_RESET_PATH) {
+            for(int i = 0; i < mc.ncontacts; i++)
+                if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) { mc.contacts[i].path_len = -1; mc.gen++; }
+        } else if(cmd == CMD_REMOVE_CONTACT) {
+            for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) {
+                memmove(&mc.contacts[i], &mc.contacts[i + 1], sizeof(mc.contacts[0]) * (mc.ncontacts - i - 1));
+                mc.ncontacts--; mc.gen++;
+                break;
+            }
+        }
         if(cmd == CMD_SEND_CHANNEL_TXT_MSG) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
             if(m) { m->status = MC_ST_SENT; mc.gen++; }
@@ -507,7 +562,12 @@ static void on_frame(const uint8_t *f, int len)
             uint32_t ack = rd32(f + 1);
             for(int i = mc.nmsgs - 1; i >= 0; i--) {
                 mc_msg_t *m = (mc_msg_t *)mc_msg_at(i);
-                if(m->out && m->ack == ack && m->status == MC_ST_SENT) { m->status = MC_ST_DELIVERED; mc.gen++; break; }
+                if(m->out && m->ack == ack && m->status == MC_ST_SENT) {
+                    m->status = MC_ST_DELIVERED;
+                    if(len >= 9) { uint32_t t = rd32(f + 5); m->rtt_ms = t > 65000 ? 65000 : t; }
+                    mc.gen++;
+                    break;
+                }
             }
         }
         break;
@@ -551,6 +611,39 @@ void mc_refresh(void)
     }
 }
 
+static cmd_t *dm_push(mc_msg_t *m)
+{
+    uint8_t b[FRAME_MAX];
+    int tlen = strlen(m->text);
+    b[0] = CMD_SEND_TXT_MSG; b[1] = 0; b[2] = m->attempt;
+    wr32(b + 3, m->ts); memcpy(b + 7, m->conv.key, 6);   /* same timestamp: same ACK, no duplicate at the other end */
+    memcpy(b + 13, m->text, tlen);
+    cmd_t *c = q_push(b, 13 + tlen);
+    if(c) c->msg_seq = m->seq;
+    return c;
+}
+
+/* private messages without ACK in time are sent again; the last try goes in flood */
+static void dm_retries(void)
+{
+    uint32_t now = tt_ms();
+    for(int i = mc.nmsgs - 1, k = 0; i >= 0 && k < 16; i--, k++) {
+        mc_msg_t *m = (mc_msg_t *)mc_msg_at(i);
+        if(!m->out || !m->conv.is_dm || m->status != MC_ST_SENT || !m->timeout_at) continue;
+        if((int32_t)(now - m->timeout_at) < 0) continue;
+        m->timeout_at = 0;
+        if(m->attempt + 1 >= MC_DM_TRIES) { m->status = MC_ST_FAILED; mc.gen++; continue; }
+        m->attempt++;
+        if(m->attempt == MC_DM_TRIES - 1) {               /* path probably broken: flood the last one */
+            mc_contact_t *ct = mc_contact_by_prefix(m->conv.key);
+            if(ct && ct->path_len >= 0) mc_reset_path(ct->key);
+        }
+        m->status = MC_ST_SENDING;
+        if(!dm_push(m)) m->status = MC_ST_FAILED;
+        mc.gen++;
+    }
+}
+
 int mc_text_room(const mc_conv_t *c)
 {
     /* MeshCore MAX_TEXT_LEN = 160 bytes; channel texts carry "name: " in front */
@@ -565,9 +658,7 @@ int mc_send_text(const mc_conv_t *c, const char *text)
     uint32_t ts = now_utc();
     int n;
     if(c->is_dm) {
-        b[0] = CMD_SEND_TXT_MSG; b[1] = 0; b[2] = 0;
-        wr32(b + 3, ts); memcpy(b + 7, c->key, 6);
-        memcpy(b + 13, text, tlen); n = 13 + tlen;
+        n = 0;
     } else {
         b[0] = CMD_SEND_CHANNEL_TXT_MSG; b[1] = 0; b[2] = c->chan;
         wr32(b + 3, ts);
@@ -576,12 +667,55 @@ int mc_send_text(const mc_conv_t *c, const char *text)
     mc_msg_t *m = msg_add(c, ts, 1, mc.name[0] ? mc.name : "moi", text, tlen);
     m->status = MC_ST_SENDING;
     if(!mc.connected) { m->status = MC_ST_FAILED; return -1; }
-    cmd_t *cm = q_push(b, n);
+    cmd_t *cm = c->is_dm ? dm_push(m) : q_push(b, n);
     if(!cm) { m->status = MC_ST_FAILED; return -1; }
     cm->msg_seq = mseq - 1;
     hist_append(m);
     if(sim) m->status = MC_ST_SENT;
     return 0;
+}
+
+void mc_set_name(const char *name)
+{
+    uint8_t b[34];
+    int n = strlen(name); if(n > 31) n = utf8_fit(name, 31);
+    if(!n) return;
+    b[0] = CMD_SET_ADVERT_NAME; memcpy(b + 1, name, n);
+    q_push(b, 1 + n);
+}
+
+void mc_set_tx_power(int dbm) { uint8_t b[2] = { CMD_SET_RADIO_TX_POWER, (uint8_t)dbm }; q_push(b, 2); }
+
+void mc_set_pin(uint32_t pin) { uint8_t b[5]; b[0] = CMD_SET_DEVICE_PIN; wr32(b + 1, pin); q_push(b, 5); }
+
+void mc_reboot(void)
+{
+    uint8_t b[7] = { CMD_REBOOT, 'r', 'e', 'b', 'o', 'o', 't' };
+    q_push(b, 7);
+    mc.connected = 0;                          /* it comes back by itself: DEVICE_QUERY every 5 s */
+    snprintf(mc.status, sizeof(mc.status), "redémarrage de la radio…");
+    mc.gen++;
+}
+
+static void key_cmd(uint8_t code, const uint8_t *key32) { uint8_t b[33]; b[0] = code; memcpy(b + 1, key32, 32); q_push(b, 33); }
+void mc_reset_path(const uint8_t *key32) { key_cmd(CMD_RESET_PATH, key32); }
+void mc_remove_contact(const uint8_t *key32) { key_cmd(CMD_REMOVE_CONTACT, key32); }
+
+static int32_t sent_lat, sent_lon;
+
+static void send_position(void)
+{
+    uint8_t b[9];
+    b[0] = CMD_SET_ADVERT_LATLON; wr32(b + 1, (uint32_t)gps.lat_e6); wr32(b + 5, (uint32_t)gps.lon_e6);
+    q_push(b, 9);
+    sent_lat = gps.lat_e6; sent_lon = gps.lon_e6; pos_at = tt_ms();
+}
+
+void mc_share_location(int on)
+{
+    uint8_t b[5] = { CMD_SET_OTHER_PARAMS, mc.manual_add, mc.telemetry, on ? 1 : 0, mc.multi_acks };
+    q_push(b, 5);
+    if(on && gps.valid) send_position();
 }
 
 void mc_send_advert(int flood)
@@ -631,10 +765,24 @@ void mc_poll(void)
             uint8_t q2[2] = { CMD_DEVICE_QUERY, APP_PROTO_VER };
             q_push(q2, 2);
         }
-    } else if(now - last_batt > 30000) {           /* keep-alive, and the radio's battery */
-        last_batt = now;
-        if(!q_has(CMD_GET_BATT_AND_STORAGE)) q_cmd1(CMD_GET_BATT_AND_STORAGE);
+    } else {
+        if(now - last_batt > 30000) {              /* keep-alive, and the radio's battery */
+            last_batt = now;
+            if(!q_has(CMD_GET_BATT_AND_STORAGE)) q_cmd1(CMD_GET_BATT_AND_STORAGE);
+            if(!tz_clock_valid()) q_cmd1(CMD_GET_DEVICE_TIME);     /* the radio may have learnt it since */
+        }
+        if(gps.valid && tz_clock_valid() && now - time_push > 1800000) {   /* GPS time to the radio, every 30 min */
+            time_push = now;
+            uint8_t b[5]; b[0] = CMD_SET_DEVICE_TIME; wr32(b + 1, now_utc());
+            q_push(b, 5);
+        }
+        /* our GPS position for the adverts: every 5 min if we moved more than ~100 m */
+        if(settings.mesh_gps && gps.valid && (!pos_at || now - pos_at > 300000)) {
+            long d = labs(gps.lat_e6 - sent_lat) + labs(gps.lon_e6 - sent_lon);
+            if(!pos_at || d > 1000) send_position(); else pos_at = now;
+        }
     }
+    if(mc.connected) dm_retries();
     q_run();
 }
 

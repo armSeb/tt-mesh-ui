@@ -411,7 +411,7 @@ int main(int argc, char **argv)
     if(sim_mode) {
         ui_sim(sim_tab);
         ui_set_vis_mode(sim_vis);
-        uint32_t t0 = tt_ms(), sim_ms = tt_file_exists("/tmp/mc-sim-dev") ? 6000 : 3500;
+        uint32_t t0 = tt_ms(), sim_ms = tt_file_exists("/tmp/mc-sim-dev") ? 12000 : 3500;
         while(tt_ms() - t0 < sim_ms) {
             audio_sim_step();
             mc_poll();

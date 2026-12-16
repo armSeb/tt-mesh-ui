@@ -19,6 +19,7 @@
 #define MC_MAX_CHANNELS 40
 #define MC_MAX_MSGS     400
 #define MC_TEXT_MAX     168
+#define MC_DM_TRIES     3       /* sends of a private message before giving up (last one in flood) */
 
 /* contact types (adv_type) */
 #define MC_T_CHAT     1
@@ -61,7 +62,12 @@ typedef struct {
     uint8_t   status;         /* MC_ST_* for our messages */
     int8_t    snr4;           /* SNR x4, received messages */
     uint8_t   hops;           /* 0xFF = direct */
+    uint8_t   mention;        /* received, names us (@[name]) */
     uint32_t  ack;            /* expected ACK tag (DM) */
+    uint8_t   attempt;        /* DM: sends so far - 1 (0..MC_DM_TRIES-1) */
+    uint8_t   flood;          /* DM: last send was flood (no known path) */
+    uint16_t  rtt_ms;         /* DM: time to the ACK */
+    uint32_t  timeout_at;     /* DM: tt_ms() after which we send again */
     char      from[33];
     char      text[MC_TEXT_MAX + 1];
 } mc_msg_t;
@@ -73,9 +79,11 @@ typedef struct {
     char     fw[24];          /* firmware version */
     char     model[41];
     uint32_t freq_khz, bw_hz;
-    uint8_t  sf, cr, tx_power;
+    uint8_t  sf, cr, tx_power, max_tx;
+    uint8_t  multi_acks, loc_policy, telemetry, manual_add;
     uint32_t ble_pin;
     int      batt_mv;         /* radio battery, -1 unknown */
+    int      time_from_radio; /* our clock was set from the radio's */
     uint8_t  self_key[32];
     int      ncontacts;
     mc_contact_t contacts[MC_MAX_CONTACTS];
@@ -103,5 +111,15 @@ int  mc_text_room(const mc_conv_t *c);           /* bytes a message may hold */
 int  mc_send_text(const mc_conv_t *c, const char *text);   /* 0 ok, -1 not connected / too long */
 void mc_send_advert(int flood);
 void mc_refresh(void);                           /* contacts + channels again */
+void mc_set_name(const char *name);
+void mc_set_tx_power(int dbm);
+void mc_set_pin(uint32_t pin);                   /* 0 or 100000..999999, active after a reboot */
+void mc_reboot(void);
+void mc_share_location(int on);                  /* advert location policy + GPS position */
+void mc_reset_path(const uint8_t *key32);
+void mc_remove_contact(const uint8_t *key32);
+
+/* called by mc.c for a new received message (app_mesh.c: sound) */
+void mesh_notify(const mc_msg_t *m);
 
 #endif
