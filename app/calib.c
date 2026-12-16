@@ -7,8 +7,9 @@
  *     y =        15 + (raw_y - yMin) * (C_y - 30) / (yMax - yMin)
  * with C = screen size - 1. Four targets near the corners are touched in raw
  * mode, the bounds are solved from them, applied at once and tested; "Enregistrer"
- * writes /mnt/sdcard/calib.txt ("xMax xMin yMax yMin", the format of TomTom's
- * ttcalib, read first at start-up). Without a choice within 20 s the previous
+ * writes /mnt/flash/tt-mesh-ui.cal, read at start-up (the SD card is mounted
+ * later), and a copy in /mnt/sdcard/calib.txt ("xMax xMin yMax yMin", the
+ * format of TomTom's ttcalib). Without a choice within 20 s the previous
  * calibration comes back, so a bad calibration can never lock the screen.
  */
 #include "ui_common.h"
@@ -25,7 +26,8 @@ extern int  ts_set_bounds(const int *b);
 extern void ts_reload_calibration(void);
 extern int  ts_present(void);
 
-#define CALIB_FILE  "/mnt/sdcard/calib.txt"
+#define CALIB_FILE  "/mnt/flash/tt-mesh-ui.cal"   /* read at start-up (flash is mounted first) */
+#define CALIB_SD    "/mnt/sdcard/calib.txt"       /* copy, TomTom ttcalib format */
 #define MARGIN      30           /* target distance from the screen edges */
 #define TEST_MS     20000
 
@@ -159,7 +161,10 @@ static void btn_save(lv_event_t *e)
         char buf[64];
         int len = snprintf(buf, sizeof(buf), "%d %d %d %d\n", b[1], b[0], b[3], b[2]);
         int fd = tt_open(CALIB_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
-        if(fd >= 0) { tt_write(fd, buf, len); tt_close(fd); tt_sync(); }
+        if(fd >= 0) { tt_write(fd, buf, len); tt_close(fd); }
+        fd = tt_open(CALIB_SD, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+        if(fd >= 0) { tt_write(fd, buf, len); tt_close(fd); }
+        tt_sync();
     }
     calib_close();
 }
@@ -236,8 +241,9 @@ void calib_start(void)
 void calib_reset(void)
 {
     tt_unlink(CALIB_FILE);
+    tt_unlink(CALIB_SD);
     tt_sync();
     ts_reload_calibration();
 }
 
-int calib_custom(void) { return tt_file_exists(CALIB_FILE); }
+int calib_custom(void) { return tt_file_exists(CALIB_FILE) || tt_file_exists(CALIB_SD); }
