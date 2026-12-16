@@ -43,6 +43,18 @@ static void disp_tick(void)
     if(lx >= 0) ui_set_value(x1, "%d", lx); else ui_set_value(x1, "absent");
 }
 
+extern void calib_start(void);
+extern void calib_reset(void);
+extern int  calib_custom(void);
+static void calib_cb(lv_event_t *e) { (void)e; calib_start(); }
+static void calib_reset_cb(lv_event_t *e)
+{
+    calib_reset();
+    lv_obj_t *it = lv_event_get_target(e);
+    lv_obj_add_state(it, LV_STATE_DISABLED);
+    ui_set_value(it, "fait");
+}
+
 static void page_display(lv_event_t *e)
 {
     (void)e;
@@ -51,6 +63,14 @@ static void page_display(lv_event_t *e)
     ui_list_slider(l, ICON_SUN, "Luminosité", 5, 100, settings.backlight, bl_cb, &v);
     lv_label_set_text_fmt(v, "%d %%", settings.backlight);
     x1 = ui_list_item(l, LV_SYMBOL_EYE_OPEN, "Capteur de lumière", "");
+    lv_obj_t *c = ui_list_item(l, ICON_PIN, "Calibrer le tactile", calib_custom() ? "personnalisé" : "usine");
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(c, calib_cb, LV_EVENT_CLICKED, NULL);
+    if(calib_custom()) {
+        c = ui_list_item(l, LV_SYMBOL_REFRESH, "Revenir au réglage d'usine", "");
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(c, calib_reset_cb, LV_EVENT_CLICKED, NULL);
+    }
     ui_list_note(l, "Le réglage de luminosité est aussi accessible en touchant les icônes de la barre d'état.");
     disp_tick();
 }
@@ -134,9 +154,11 @@ static void page_gps(lv_event_t *e)
     x1 = ui_list_item(l, ICON_INFO, "État", "");
     x2 = ui_list_item(l, ICON_PIN, "Position", "");
     x3 = ui_list_item(l, ICON_CHART, "Trames NMEA", "");
-    char gl[4] = "";
+    char gl[4] = "", gt[8] = "";
     tt_read_file("/proc/barcelona/gldetected", gl, sizeof(gl));
-    ui_list_item(l, ICON_CHIP, "Puce", gl[0] == '1' ? "Global Locate (gltt)" : "SiRF / NMEA");
+    tt_read_file("/proc/barcelona/gpstype", gt, sizeof(gt));
+    ui_list_item(l, ICON_CHIP, "Puce", gl[0] != '1' ? "SiRF / NMEA" :
+                 atoi(gt) == 130 ? "Broadcom BCM4750 (glgps)" : "Global Locate (gltt)");
     ui_list_note(l, "Désactivé, le récepteur est arrêté (économie d'énergie). L'heure système est "
                     "réglée par le GPS dès le premier fix.");
     gps_page_tick();
@@ -187,7 +209,7 @@ static void page_tz(lv_event_t *e)
     lv_obj_t *cur = 0;
     for(int i = 0; i < tz_count(); i++) {
         lv_obj_t *it = ui_list_item(l, i == settings.tz ? LV_SYMBOL_OK : "   ", tz_name(i), tz_has_dst(i) ? ICON_SUN : "");
-        lv_obj_set_width(lv_obj_get_child(it, 0), 262);
+        lv_obj_set_width(lv_obj_get_child(it, 0), 262 + DW);
         lv_obj_set_width(lv_obj_get_child(it, 1), 24);
         lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(it, tz_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -352,7 +374,7 @@ static lv_obj_t *entry(lv_obj_t *l, const char *icon, const char *txt, lv_event_
     lv_obj_t *chev = ui_label(it, &tt_font_12, COL_DIM, LV_SYMBOL_RIGHT);
     lv_obj_align(chev, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_t *v = lv_obj_get_user_data(it);
-    lv_obj_set_width(v, 148);
+    lv_obj_set_width(v, 148 + DW / 2);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, -18, 0);
     return it;
 }

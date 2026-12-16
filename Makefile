@@ -4,7 +4,7 @@
 #   make install DEST=/media/... -> copy to the mounted TomTom (backs up the old ttsystem)
 #
 # Everything is built from source: no TomTom binary is used or shipped.
-# (On Global Locate GPS units, /etc/rc fetches the closed GPS engine "gltt" from
+# (On Global Locate GPS units, /etc/rc fetches the closed GPS engine (gltt, or glgps on the XL) from
 #  the unit's own firmware at first boot; see rootfs/etc/rc.)
 
 SRC      ?= src
@@ -17,7 +17,7 @@ XPATH    := $(TC)/bin:$(PATH)
 KVER     := 2.6.13
 KMAKE    := PATH=$(XPATH) $(MAKE) -C $(BUILD)/kernel ARCH=arm CROSS_COMPILE=arm-linux- EXTRAVERSION=
 KMODS    := drivers/usb/gadget/s3c24xx_udc.ko drivers/usb/gadget/g_ether.ko
-LIBS     := ld-linux.so.2 libc.so.6 libcrypt.so.1 libm.so.6 libnss_files.so.2
+LIBS     := ld-linux.so.2 libc.so.6 libcrypt.so.1 libm.so.6 libnss_files.so.2 libpthread.so.0 libdl.so.2 librt.so.1
 ROOTFS   := $(BUILD)/rootfs
 JOBS     ?= -j$(shell nproc)
 

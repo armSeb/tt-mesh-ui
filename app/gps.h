@@ -27,6 +27,7 @@ typedef struct {
     int  hdop_x10, pdop_x10, vdop_x10;
     int  hh, mm, ss, day, mon, year;
     int  time_valid, date_valid;
+    int  week_rollover;          /* 1024-week rollovers corrected in the date (old receivers) */
     uint32_t last_sentence_ms;
     uint32_t sentences;
     gps_sat_t sats[GPS_MAX_SATS];

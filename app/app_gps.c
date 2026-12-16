@@ -38,7 +38,7 @@ static void gps_build(lv_obj_t *p)
     g_date = ui_label(p, &tt_font_12, COL_DIM, "");
     lv_obj_align(g_date, LV_ALIGN_TOP_RIGHT, -10, 52);
 
-    lv_obj_t *box = ui_card(p, 304, 96);
+    lv_obj_t *box = ui_card(p, 304 + DW, 96);
     lv_obj_align(box, LV_ALIGN_BOTTOM_MID, 0, -8);
     g_lat = ui_label(box, &tt_font_20, COL_TEXT, "");
     lv_obj_align(g_lat, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -47,7 +47,7 @@ static void gps_build(lv_obj_t *p)
     g_alt = ui_label(box, &tt_font_14, COL_DIM, "");
     lv_obj_align(g_alt, LV_ALIGN_TOP_RIGHT, 0, 4);
     g_stat = ui_label(box, &tt_font_12, COL_DIM, "");
-    lv_obj_set_width(g_stat, 288);
+    lv_obj_set_width(g_stat, 288 + DW);
     lv_label_set_long_mode(g_stat, LV_LABEL_LONG_DOT);
     lv_obj_align(g_stat, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
@@ -172,12 +172,12 @@ static void sat_build(lv_obj_t *p)
 {
     for(int i = 0; i < 360; i++) sin_deg[i] = (int16_t)(32767.0 * sin(i * M_PI / 180.0));
     s_sky = ui_plain(p);
-    lv_obj_set_size(s_sky, 180, 180);
+    lv_obj_set_size(s_sky, 180 + DH, 180 + DH);
     lv_obj_align(s_sky, LV_ALIGN_LEFT_MID, 4, 6);
     lv_obj_add_flag(s_sky, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_add_event_cb(s_sky, sky_draw, LV_EVENT_DRAW_MAIN, NULL);
     s_bars = ui_plain(p);
-    lv_obj_set_size(s_bars, 128, 150);
+    lv_obj_set_size(s_bars, 128 + DW - DH, 150 + DH);
     lv_obj_align(s_bars, LV_ALIGN_TOP_RIGHT, -6, 10);
     lv_obj_add_event_cb(s_bars, bars_draw, LV_EVENT_DRAW_MAIN, NULL);
     s_info = ui_label(p, &tt_font_12, COL_DIM, "");
