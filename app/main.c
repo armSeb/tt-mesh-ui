@@ -427,7 +427,7 @@ int main(int argc, char **argv)
     draw_buf = malloc(draw_buf_size + 8);
     draw_buf = (uint8_t *)(((uintptr_t)draw_buf + 7) & ~(uintptr_t)7);
     lv_display_set_buffers(disp, draw_buf, NULL, draw_buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_theme_t *th = lv_theme_default_init(disp, lv_color_hex(0x2f81f7), lv_color_hex(0x3fb950), 1, &tt_font_14);
+    lv_theme_t *th = lv_theme_default_init(disp, lv_color_hex(0x4c9bff), lv_color_hex(0x4ade80), 1, &tt_font_14);
     lv_display_set_theme(disp, th);
 
     lv_indev_t *indev = lv_indev_create();

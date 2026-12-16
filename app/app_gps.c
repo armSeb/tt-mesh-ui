@@ -102,12 +102,12 @@ static void sky_draw(lv_event_t *e)
     int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2, R = (lv_area_get_height(&a) - 8) / 2;
 
     lv_draw_arc_dsc_t arc; lv_draw_arc_dsc_init(&arc);
-    arc.color = lv_color_hex(0x2b3644); arc.width = 1;
+    arc.color = lv_color_hex(0x3a4b66); arc.width = 1;
     arc.center.x = cx; arc.center.y = cy; arc.start_angle = 0; arc.end_angle = 360;
     for(int k = 1; k <= 3; k++) { arc.radius = R * k / 3; lv_draw_arc(layer, &arc); }
 
     lv_draw_line_dsc_t ln; lv_draw_line_dsc_init(&ln);
-    ln.color = lv_color_hex(0x2b3644); ln.width = 1;
+    ln.color = lv_color_hex(0x3a4b66); ln.width = 1;
     ln.p1.x = cx - R; ln.p1.y = cy; ln.p2.x = cx + R; ln.p2.y = cy; lv_draw_line(layer, &ln);
     ln.p1.x = cx; ln.p1.y = cy - R; ln.p2.x = cx; ln.p2.y = cy + R; lv_draw_line(layer, &ln);
 
@@ -125,7 +125,7 @@ static void sky_draw(lv_event_t *e)
         int y = cy - r * sin_deg[(az + 90) % 360] / 32767;
         lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
         d.radius = LV_RADIUS_CIRCLE;
-        d.bg_color = s->used ? COL_OK : s->snr ? COL_WARN : lv_color_hex(0x4a5563);
+        d.bg_color = s->used ? COL_OK : s->snr ? COL_WARN : lv_color_hex(0x5b6b82);
         lv_area_t c = { x - 5, y - 5, x + 5, y + 5 };
         lv_draw_rect(layer, &d, &c);
         char t[4]; sprintf(t, "%d", s->prn);
@@ -156,7 +156,7 @@ static void bars_draw(lv_event_t *e)
         int x = a.x1 + k * w;
         int bh = s->snr * h / 50; if(bh > h) bh = h;
         lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
-        d.bg_color = s->used ? COL_OK : s->snr > 25 ? COL_WARN : lv_color_hex(0x4a5563);
+        d.bg_color = s->used ? COL_OK : s->snr > 25 ? COL_WARN : lv_color_hex(0x5b6b82);
         d.radius = 2;
         lv_area_t r = { x + 2, a.y1 + h - bh, x + w - 3, a.y1 + h };
         if(bh > 0) lv_draw_rect(layer, &d, &r);

@@ -305,19 +305,19 @@ static void build_status(lv_obj_t *scr)
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
 
     st_back = ui_plain(bar);
-    lv_obj_set_size(st_back, 128, STATUS_H);
+    lv_obj_set_size(st_back, SCR_W >= 480 ? 170 : 128, STATUS_H);
     lv_obj_add_flag(st_back, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(st_back, 8);
     lv_obj_add_event_cb(st_back, back_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_set_style_bg_color(st_back, COL_PANEL2, LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(st_back, LV_OPA_COVER, LV_STATE_PRESSED);
     st_title = ui_label(st_back, &tt_font_14, COL_TEXT, "");
-    lv_obj_set_width(st_title, 122);
+    lv_obj_set_width(st_title, SCR_W >= 480 ? 160 : 122);
     lv_label_set_long_mode(st_title, LV_LABEL_LONG_DOT);
     lv_obj_align(st_title, LV_ALIGN_LEFT_MID, 6, 0);
 
     lv_obj_t *pw = ui_plain(bar);
-    lv_obj_set_size(pw, 28, STATUS_H);
+    lv_obj_set_size(pw, SCR_W >= 480 ? 40 : 30, STATUS_H);
     lv_obj_align(pw, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_add_flag(pw, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(pw, 8);
@@ -329,7 +329,7 @@ static void build_status(lv_obj_t *scr)
     /* right cluster: tap -> quick settings */
     st_right = ui_plain(bar);
     lv_obj_set_size(st_right, 200, STATUS_H);
-    lv_obj_align(st_right, LV_ALIGN_RIGHT_MID, -30, 0);
+    lv_obj_align(st_right, LV_ALIGN_RIGHT_MID, SCR_W >= 480 ? -42 : -31, 0);
     lv_obj_set_flex_flow(st_right, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(st_right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(st_right, 7, 0);
@@ -778,6 +778,6 @@ void ui_sim(int view)
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
     case 15: { extern void calib_start(void); calib_start(); break; }
-    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
+    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }
 }

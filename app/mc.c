@@ -16,6 +16,7 @@
 #include "tz.h"
 #include "tt_sys.h"
 #include "gps.h"
+#include "mc_crypto.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,8 @@ mc_state_t mc;
 #define CMD_REBOOT               19
 #define CMD_SET_DEVICE_PIN       37
 #define CMD_SET_OTHER_PARAMS     38
+#define CMD_SET_DEFAULT_FLOOD_SCOPE 63
+#define CMD_GET_DEFAULT_FLOOD_SCOPE 64
 
 #define RESP_OK                   0
 #define RESP_ERR                  1
@@ -62,11 +65,13 @@ mc_state_t mc;
 #define RESP_CONTACT_MSG_V3      16
 #define RESP_CHANNEL_MSG_V3      17
 #define RESP_CHANNEL_INFO        18
+#define RESP_DEFAULT_FLOOD_SCOPE 28
 
 #define PUSH_ADVERT            0x80
 #define PUSH_PATH_UPDATED      0x81
 #define PUSH_SEND_CONFIRMED    0x82
 #define PUSH_MSG_WAITING       0x83
+#define PUSH_LOG_RX_DATA       0x88
 #define PUSH_NEW_ADVERT        0x8A
 #define PUSH_CONTACT_DELETED   0x8F
 
@@ -168,7 +173,15 @@ void mc_conv_read(const mc_conv_t *c)
     if(u && *u) { *u = 0; mc.gen++; }
 }
 
-/* history file: one message per line, tab separated, appended as they come */
+/* history file: one message per line, tab separated, appended as they come.
+ * It is on the SD card (internal memory on the XL), which the start-up script
+ * mounts in the background after the UI is running: the radio is opened only
+ * once the card is there (or after HIST_WAIT_MS without card), so the history
+ * is loaded first and nothing is written to the RAM disk under the mount
+ * point. Messages wait in the radio's offline queue meanwhile. */
+#define HIST_WAIT_MS 25000
+#define HIST_MAX_BYTES (200 * 1024)
+static int hist_ready;
 #define HIST_DIR  APP_DIR "/meshcore"
 #define HIST_FILE HIST_DIR "/messages.txt"
 
@@ -179,12 +192,8 @@ static void hist_clean(char *d, const char *s, int max)
     d[n] = 0;
 }
 
-static void hist_append(const mc_msg_t *m)
+static void hist_write(FILE *f, const mc_msg_t *m)
 {
-    if(sim) return;
-    FILE *f = fopen(HIST_FILE, "a");
-    if(!f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); f = fopen(HIST_FILE, "a"); }
-    if(!f) return;
     char from[40], text[MC_TEXT_MAX + 2];
     hist_clean(from, m->from, sizeof(from));
     hist_clean(text, m->text, sizeof(text));
@@ -194,6 +203,15 @@ static void hist_append(const mc_msg_t *m)
                 m->out, from, text);
     else
         fprintf(f, "%lu\tc\t%d\t%d\t%s\t%s\n", (unsigned long)m->ts, m->conv.chan, m->out, from, text);
+}
+
+static void hist_append(const mc_msg_t *m)
+{
+    if(sim || !hist_ready || !hw_sd_mounted()) return;
+    FILE *f = fopen(HIST_FILE, "a");
+    if(!f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); f = fopen(HIST_FILE, "a"); }
+    if(!f) return;
+    hist_write(f, m);
     fclose(f);
 }
 
@@ -254,8 +272,18 @@ static void hist_load(void)
         } else c.chan = atoi(fld[2]);
         mc_msg_t *m = msg_add(&c, strtoul(fld[0], 0, 10), atoi(fld[3]), fld[4], fld[5], -1);
         if(m->out) m->status = MC_ST_SENT;
+        m->hops = MC_HOPS_UNKNOWN;                 /* not kept in the file */
     }
+    long size = ftell(f);
     fclose(f);
+    if(size > HIST_MAX_BYTES) {                    /* keep only what the ring holds */
+        f = fopen(HIST_FILE ".tmp", "w");
+        if(!f) return;
+        for(int i = 0; i < mc.nmsgs; i++) hist_write(f, mc_msg_at(i));
+        int ok = fclose(f) == 0;
+        if(ok) tt_rename(HIST_FILE ".tmp", HIST_FILE);
+        else tt_unlink(HIST_FILE ".tmp");
+    }
 }
 
 /* ------------------------------------------------------------ command queue */
@@ -362,6 +390,46 @@ static void contact_heard(const uint8_t *key32)
     }
 }
 
+/* ------------------------------------------------------------ repeats heard
+ * The radio pushes every packet it hears (PUSH_LOG_RX_DATA). A repeater sending
+ * one of our channel messages again is a group text (payload type 5) whose first
+ * AES block, with the channel's secret, starts with our message's timestamp. */
+static uint8_t ch_secret[MC_MAX_CHANNELS][16];
+
+static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
+{
+    if(n < 3) return;
+    uint8_t hdr = raw[0];
+    int route = hdr & 3, type = hdr >> 2 & 15, i = 1;
+    if(type != 5 || route == 2 || route == 3) return;   /* group text, flood only */
+    if(route == 0) i += 4;                              /* transport codes (region) */
+    if(i >= n) return;
+    uint8_t pl = raw[i++];
+    int hops = pl & 63, hsz = (pl >> 6) + 1;
+    if(hsz == 4) return;
+    i += hops * hsz;
+    if(n - i < 3 + 16) return;                          /* channel hash, MAC, one block */
+    const uint8_t *ct = raw + i + 3;
+    uint32_t now = now_utc();
+    uint8_t pt[16];
+    int done_chan = -1;
+    for(int k = mc.nmsgs - 1, seen = 0; k >= 0 && seen < 40; k--, seen++) {
+        mc_msg_t *m = (mc_msg_t *)mc_msg_at(k);
+        if(!m->out || m->conv.is_dm || m->status == MC_ST_FAILED) continue;
+        if(m->ts + 600 < now) break;                    /* only the last 10 minutes */
+        if(m->conv.chan != done_chan) {
+            mc_aes128_decrypt(ch_secret[m->conv.chan], pt, ct);
+            done_chan = m->conv.chan;
+        }
+        if(rd32(pt) != m->ts || pt[4] != 0) continue;
+        if(m->repeats < 255) m->repeats++;
+        if(m->repeats == 1 || hops < m->rep_hops) m->rep_hops = hops;
+        if(m->repeats == 1 || snr4 > m->rep_snr4) m->rep_snr4 = snr4;
+        mc.gen++;
+        break;
+    }
+}
+
 static uint32_t pos_at;
 static void on_connected(void)
 {
@@ -381,6 +449,7 @@ static void on_connected(void)
     mc_refresh();
     q_cmd1(CMD_SYNC_NEXT_MESSAGE);
     q_cmd1(CMD_GET_BATT_AND_STORAGE);
+    q_cmd1(CMD_GET_DEFAULT_FLOOD_SCOPE);       /* region (firmware with scopes, v1.10+) */
     mc.gen++;
 }
 
@@ -480,6 +549,7 @@ static void on_frame(const uint8_t *f, int len)
             mc_channel_t *ch = &mc.channels[f[1]];
             strz(ch->name, f + 2, 32);
             ch->used = ch->name[0] != 0;
+            if(len >= 50) memcpy(ch_secret[f[1]], f + 34, 16);
             mc.gen++;
         }
         if(cmd == CMD_GET_CHANNEL && chan_iter >= 0) {
@@ -526,6 +596,10 @@ static void on_frame(const uint8_t *f, int len)
         } else if(cmd == CMD_SET_RADIO_TX_POWER) { mc.tx_power = cur.d[1]; mc.gen++; }
         else if(cmd == CMD_SET_DEVICE_PIN) { mc.ble_pin = rd32(cur.d + 1); mc.gen++; }
         else if(cmd == CMD_SET_OTHER_PARAMS) { mc.loc_policy = cur.d[3]; mc.gen++; }
+        else if(cmd == CMD_SET_DEFAULT_FLOOD_SCOPE) {
+            if(cur.len >= 48) strz(mc.region, cur.d + 1, 31); else mc.region[0] = 0;
+            mc.region_ok = 1; mc.gen++;
+        }
         else if(cmd == CMD_RESET_PATH) {
             for(int i = 0; i < mc.ncontacts; i++)
                 if(!memcmp(mc.contacts[i].key, cur.d + 1, 32)) { mc.contacts[i].path_len = 0xFF; mc.gen++; }
@@ -547,6 +621,13 @@ static void on_frame(const uint8_t *f, int len)
             if(m) { m->status = MC_ST_FAILED; mc.gen++; }
         }
         if(cmd == CMD_GET_CHANNEL) chan_iter = -1;     /* past the last channel */
+        break;
+    case RESP_DEFAULT_FLOOD_SCOPE:
+        if(len >= 32) strz(mc.region, f + 1, 31); else mc.region[0] = 0;
+        mc.region_ok = 1; mc.gen++;
+        break;
+    case PUSH_LOG_RX_DATA:
+        if(len > 3) on_rx_log(f + 3, len - 3, (int8_t)f[1]);
         break;
     case PUSH_MSG_WAITING:
         if(!q_has(CMD_SYNC_NEXT_MESSAGE)) q_cmd1(CMD_SYNC_NEXT_MESSAGE);
@@ -718,6 +799,25 @@ void mc_share_location(int on)
     if(on && gps.valid) send_position();
 }
 
+/* region = flood scope: repeaters configured for a region only forward floods
+ * carrying its transport code. Key = SHA-256("#name")[0..15], as MeshCore. */
+void mc_set_region(const char *name)
+{
+    uint8_t b[1 + 31 + 16];
+    char tag[34];
+    while(name && *name == '#') name++;
+    memset(b, 0, sizeof(b));
+    b[0] = CMD_SET_DEFAULT_FLOOD_SCOPE;
+    if(!name || !*name) { q_push(b, 1); return; }
+    int n = strlen(name); if(n > 30) n = utf8_fit(name, 30);
+    memcpy(b + 1, name, n);
+    snprintf(tag, sizeof(tag), "#%.*s", n, name);
+    uint8_t h[32];
+    mc_sha256(h, tag, strlen(tag));
+    memcpy(b + 32, h, 16);
+    q_push(b, sizeof(b));
+}
+
 void mc_send_advert(int flood)
 {
     uint8_t b[2] = { CMD_SEND_SELF_ADVERT, flood ? 1 : 0 };
@@ -729,14 +829,28 @@ void mc_init(void)
     memset(&mc, 0, sizeof(mc));
     mc.batt_mv = -1;
     chan_iter = -1;
-    hist_load();
-    port_open();
+    hist_ready = 0;
+    snprintf(mc.status, sizeof(mc.status), "attente de la mémoire…");
 }
 
 void mc_poll(void)
 {
     if(sim) return;
     uint32_t now = tt_ms();
+    if(!hist_ready) {                              /* wait for the SD card, see HIST_WAIT_MS */
+        static uint32_t t0, last;
+        if(!t0) t0 = now | 1;
+        if(now - last < 500) return;
+        last = now;
+        int sd = hw_sd_mounted();
+        if(!sd && now - t0 < HIST_WAIT_MS) return;
+        hist_ready = 1;
+        if(sd) hist_load();
+        mc.gen++;
+        port_open();
+        open_retry = now;
+        return;
+    }
     if(fd < 0) {
         if(now - open_retry > 10000) { open_retry = now; port_open(); }
         return;
@@ -792,6 +906,8 @@ int mc_sim_dev(void)
 {
     if(tt_read_file("/tmp/mc-sim-dev", dev, sizeof(dev)) <= 0) { strcpy(dev, MC_DEV); return 0; }
     if(fd >= 0) tt_close(fd);
+    hist_ready = 1;
+    if(hw_sd_mounted()) hist_load();
     port_open();
     return fd >= 0;
 }
@@ -861,8 +977,11 @@ void mc_sim(void)
     sim_cmsg(0, t - 2900, 0x42, "Bob 📡: Oui, 2 sauts via le relais, signal correct");
     sim_cmsg(0, t - 1200, 0xFF, "Carole: Test depuis la côte, à plus tard");
     sim_cmsg(1, t - 600, 2, "Alice: Rendez-vous samedi au marché ?");
+    sim_cmsg(0, t - 500, 0x41, "Bob 📡: En famille 👨‍👩‍👧 à la fête 🏳️‍🌈 du village 🇫🇷, table 4️⃣ 👍🏽");
     mc_conv_t c = { 0, 0, { 0 } };
     mc_send_text(&c, "Reçu fort et clair depuis le TomTom 👍");
+    { mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - 1) % MC_MAX_MSGS]; m->repeats = 3; m->rep_hops = 1; m->rep_snr4 = 24; }
+    mc.region_ok = 1; strcpy(mc.region, "landes");
     mc.channels[1].unread = 1;
     mc.contacts[2].heard = t - 120;
     mc.batt_mv = 4012;

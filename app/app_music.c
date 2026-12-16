@@ -266,7 +266,7 @@ static void vis_draw(lv_event_t *e)
             if(vw > 12) vw = 12;
             for(int c = 0; c < nch; c++) {
                 int x = x0 + c * vw;
-                d.bg_color = lv_color_hex(0x1f2933);
+                d.bg_color = COL_PANEL2;
                 lv_area_t bg = { x, a.y1 + 2, x + vw - 2, a.y2 };
                 lv_draw_rect(layer, &d, &bg);
                 int h = vu_val[c] * (H - 4) / 100;
@@ -310,7 +310,7 @@ static void vis_draw(lv_event_t *e)
             for(int c = 0; c < p->nch; c++) {
                 char nb[8];
                 lt.text = note_name(p->note[r][c], nb);
-                lt.color = i == mid ? COL_TEXT : p->note[r][c] ? lv_color_hex(0xa5b4c4) : lv_color_hex(0x4a5563);
+                lt.color = i == mid ? COL_TEXT : p->note[r][c] ? lv_color_hex(0xa5b4c4) : lv_color_hex(0x5b6b82);
                 lv_area_t ca = { a.x1 + 26 + c * cw, y, a.x1 + 26 + (c + 1) * cw, y + rh };
                 lv_draw_label(layer, &lt, &ca);
             }
