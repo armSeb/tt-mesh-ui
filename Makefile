@@ -49,9 +49,12 @@ $(ZIMAGE): $(BUILD)/kernel/.config
 kernel: $(ZIMAGE)
 
 # ------------------------------------------------------------------ busybox
-$(BUSYBOX): $(SRC)/.fetched config/busybox.config
+# full busybox (defconfig = every applet); patches/busybox: builds with the old 2.6.13 kernel headers
+# (nand/ubi tools and fstrim are off: no NAND, UBI or FITRIM in this kernel)
+$(BUSYBOX): $(SRC)/.fetched config/busybox.config $(wildcard patches/busybox/*.patch)
 	rm -rf $(BUILD)/busybox && mkdir -p $(BUILD)
 	cp -a $(SRC)/busybox $(BUILD)/busybox && rm -rf $(BUILD)/busybox/.git
+	for p in patches/busybox/*.patch; do patch -d $(BUILD)/busybox -p1 < $$p || exit 1; done
 	cp config/busybox.config $(BUILD)/busybox/.config
 	yes '' | PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- oldconfig >/dev/null
 	PATH=$(XPATH) $(MAKE) -C $(BUILD)/busybox CROSS_COMPILE=arm-linux- $(JOBS)
