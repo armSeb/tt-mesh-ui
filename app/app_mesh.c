@@ -899,8 +899,16 @@ static void ch_head_cb(lv_event_t *e)
 }
 
 static char ch_title[40];
+static uint32_t ch_reload;
+static void open_chat(const mc_conv_t *c);
 static void ch_tick(void)
 {
+    if(ch_reload != mc.reload) {                  /* history read again: the page is rebuilt */
+        mc_conv_t c = ch_conv;
+        ui_back();
+        open_chat(&c);
+        return;
+    }
     static uint32_t last;
     if(tt_ms() - last > 2000) { last = tt_ms(); ch_gen = ~0u; ch_head_gen = ~0u; }   /* time-based states ("aucune répétition") */
     if(ch_load_req) { ch_load_req = 0; ch_load_older(); }
@@ -934,6 +942,8 @@ static void ch_deleted(lv_event_t *e) { (void)e; ch_page = 0; ch_kb = 0; ch_head
 static void open_chat(const mc_conv_t *c)
 {
     ch_conv = *c;
+    if(!mc.nmsgs) mc_hist_check();
+    ch_reload = mc.reload;
     snprintf(ch_title, sizeof(ch_title), "%s", mc_conv_name(c));
     ch_page = ui_push_page(ch_title, ch_tick);
     lv_obj_add_event_cb(ch_page, ch_deleted, LV_EVENT_DELETE, 0);
@@ -1820,7 +1830,7 @@ static void mesh_tick(void)
     list_rebuild();
 }
 
-static void mesh_show(void) { m_gen = ~0u; mesh_tick(); }
+static void mesh_show(void) { mc_hist_check(); m_gen = ~0u; mesh_tick(); }
 
 const app_t app_mesh = { ICON_COMMENTS, "MeshCore", 0x7c3aed, mesh_build, mesh_tick, mesh_show };
 

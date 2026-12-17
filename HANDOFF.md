@@ -214,6 +214,12 @@ Décision : pas d'assembleur pour l'instant.
   inversée, écrite dans le contact de la radio qui n'en avait pas ; retour = tel quel). 12 au plus, les
   plus courts, un toutes les 1,5 s, réponses attendues 15 s après le dernier, appariées par tag (la radio
   relaie aussi les réponses des requêtes précédentes, même format 0x8C).
+- 0.9.6 : salons vides au démarrage (retour de Seb). `hw_sd_mounted()` lisait /proc/mounts dans 2 Ko : au-delà,
+  la carte paraissait absente (ni historique lu, ni écrit) ; 8 Ko et résultat gardé 2 s (appelé à chaque
+  message). Si la carte arrive après l'ouverture de la radio (20 s), `mc_hist_check()` lit l'historique dès
+  qu'elle est montée, remet les messages reçus entre-temps après et les écrit ; idem à l'ouverture de l'app ou
+  d'une discussion si tout est vide et que le fichier existe. `mc.reload` : la discussion ouverte est refaite.
+  Régions : un relais n'annonce que ses régions où il relaie le flood (exportNamesTo(..., REGION_DENY_FLOOD)).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 

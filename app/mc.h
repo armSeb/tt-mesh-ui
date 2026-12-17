@@ -101,6 +101,7 @@ typedef struct {
 typedef struct {
     int      connected;
     uint32_t gen;             /* bumped on every change the UI shows */
+    uint32_t reload;          /* bumped when the messages are read again (their seq change) */
     char     name[33];        /* our node name */
     char     fw[24];          /* firmware version */
     char     model[41];
@@ -145,6 +146,7 @@ void mc_discover_regions(void);                  /* ask the repeaters with a kno
 int  mc_join_channel(const char *name);          /* "#name" channel (key from the name); index or -1 */
 void mc_leave_channel(int chan);
 int  mc_conv_unread(const mc_conv_t *c);
+void mc_hist_check(void);                        /* history not read yet (card late, empty view): read it */
 void mc_poll(void);                              /* main loop, cheap when idle */
 void mc_sim(void);                               /* simulator: canned radio */
 int  mc_sim_dev(void);                           /* simulator: radio on the pty named in /tmp/mc-sim-dev */

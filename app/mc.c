@@ -195,9 +195,10 @@ int mc_conv_unread(const mc_conv_t *c)
  * once the card is there (or after HIST_WAIT_MS without card), so the history
  * is loaded first and nothing is written to the RAM disk under the mount
  * point. Messages wait in the radio's offline queue meanwhile. */
-#define HIST_WAIT_MS 25000
+#define HIST_WAIT_MS 20000
 #define HIST_MAX_BYTES (3 * 1024 * 1024)    /* then cut back to what memory holds (MC_MAX_MSGS) */
 static int hist_ready;
+static int hist_late;             /* the radio was opened without the card: history merged when it comes */
 #define HIST_DIR  APP_DIR "/meshcore"
 #define HIST_FILE HIST_DIR "/messages.txt"
 
@@ -228,7 +229,7 @@ static FILE *hist_f;
 static int hist_dirty;
 static void hist_append(const mc_msg_t *m)
 {
-    if(sim || !hist_ready || !hw_sd_mounted()) return;
+    if(sim || !hist_ready || hist_late || !hw_sd_mounted()) return;
     if(!hist_f) hist_f = fopen(HIST_FILE, "a");
     if(!hist_f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); hist_f = fopen(HIST_FILE, "a"); }
     if(!hist_f) return;
@@ -315,6 +316,51 @@ static void hist_load(void)
         if(ok) tt_rename(HIST_FILE ".tmp", HIST_FILE);
         else tt_unlink(HIST_FILE ".tmp");
     }
+}
+
+/* The history file came late (card mounted after the radio was opened), or
+ * the conversations are empty though the file is there: read it in, before the
+ * messages received meanwhile, which are then written to it. */
+static void unread_apply(mc_contact_t *c);
+static void unread_save(void);
+void mc_hist_check(void)
+{
+    if(sim || !hist_ready) return;
+    if(!hist_late && mc.nmsgs) return;
+    if(!hw_sd_mounted()) return;
+    if(!hist_late) {                               /* empty: only if there is something to read */
+        static uint32_t tried;
+        if(tried && tt_ms() - tried < 30000) return;
+        tried = tt_ms() | 1;
+        FILE *f = fopen(HIST_FILE, "r");
+        if(!f) return;
+        int c = fgetc(f);
+        fclose(f);
+        if(c == EOF) return;
+    }
+    int n = mc.nmsgs;
+    mc_msg_t *keep = n ? malloc(sizeof(mc_msg_t) * n) : 0;
+    if(n && !keep) return;
+    for(int i = 0; i < n; i++) keep[i] = *mc_msg_at(i);
+    uint16_t ch_unread[MC_MAX_CHANNELS];
+    for(int i = 0; i < MC_MAX_CHANNELS; i++) ch_unread[i] = mc.channels[i].unread;
+    mc.nmsgs = 0; mhead = 0;
+    hist_late = 0;
+    hist_load();
+    hist_read_unread();
+    for(int i = 0; i < MC_MAX_CHANNELS; i++) mc.channels[i].unread += ch_unread[i];
+    for(int i = 0; i < mc.ncontacts; i++) unread_apply(&mc.contacts[i]);
+    for(int i = 0; i < n; i++) {                   /* the newer ones, again, and into the file */
+        mc_msg_t *m = msg_add(&keep[i].conv, keep[i].ts, keep[i].out, keep[i].from, keep[i].text, -1);
+        uint32_t seq = m->seq;
+        *m = keep[i];
+        m->seq = seq;
+        hist_append(m);
+    }
+    free(keep);
+    if(n) unread_save();
+    mc.reload++;
+    mc.gen++;
 }
 
 /* ------------------------------------------------------------ command queue */
@@ -689,7 +735,7 @@ static void unread_apply(mc_contact_t *c)
 
 static void unread_save(void)
 {
-    if(sim || !hist_ready || !hw_sd_mounted()) return;
+    if(sim || !hist_ready || hist_late || !hw_sd_mounted()) return;
     FILE *f = fopen(UNREAD_FILE, "w");
     if(!f) return;
     for(int i = 0; i < MC_MAX_CHANNELS; i++) if(mc.channels[i].used && mc.channels[i].unread)
@@ -1450,10 +1496,15 @@ void mc_poll(void)
         if(!sd && now - t0 < HIST_WAIT_MS) return;
         hist_ready = 1;
         if(sd) { hist_load(); hist_read_unread(); }
+        else hist_late = 1;                        /* later, in mc_hist_check() */
         mc.gen++;
         port_open();
         open_retry = now;
         return;
+    }
+    {
+        static uint32_t last_hc;
+        if(now - last_hc > 1000) { last_hc = now; mc_hist_check(); }
     }
     if(fd < 0) {
         if(now - open_retry > 10000) { open_retry = now; port_open(); }
