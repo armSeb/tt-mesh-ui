@@ -17,7 +17,8 @@
 #define MC_DEV          "/dev/ttySAC0"
 #define MC_MAX_CONTACTS 350
 #define MC_MAX_CHANNELS 40
-#define MC_MAX_MSGS     400
+#define MC_MAX_MSGS     6000    /* in memory (~1,5 Mo); the history file keeps them across reboots */
+#define MC_MAX_REGIONS  48
 #define MC_TEXT_MAX     168
 #define MC_DM_TRIES     3       /* sends of a private message before giving up (last one in flood) */
 
@@ -38,14 +39,35 @@ typedef struct {
     uint32_t last_advert;     /* sender's clock, seconds */
     int32_t  lat, lon;        /* 1e-6 degrees, 0 = none */
     uint32_t heard;           /* our clock (UTC) when last heard, 0 = never this session */
+    uint8_t  out_path[64];    /* repeater hashes towards it (path_len says how many, and their size) */
     uint16_t unread;
+    int8_t   nb_snr4;         /* neighbour discovery: SNR x4 of its answer */
+    uint32_t nb_at;           /* our clock (UTC) of that answer, 0 = not found as a neighbour */
 } mc_contact_t;
 
 typedef struct {
     char     name[33];
     uint8_t  used;
     uint16_t unread;
+    uint8_t  secret[16];
+    uint8_t  hash;            /* first byte of SHA-256(secret): the channel's tag in packets */
 } mc_channel_t;
+
+/* a region (MeshCore flood scope): key = SHA-256("#name")[0..15] */
+enum { MC_RG_USER = 1, MC_RG_RADIO = 2, MC_RG_REPEATER = 4, MC_RG_HEARD = 8 };
+typedef struct {
+    char     name[31];
+    uint8_t  key[16];
+    uint8_t  src;             /* MC_RG_* bits: where we know it from */
+    uint16_t nrep;            /* repeaters that announced it */
+    uint32_t heard;           /* packets heard with it */
+} mc_region_t;
+
+/* mc_msg_t.region */
+#define MC_REG_UNKNOWN 0       /* not known (old message, synced from the radio's queue) */
+#define MC_REG_NONE    1       /* sent without region */
+#define MC_REG_OTHER   0xFF    /* with a region we do not know */
+                               /* 2 + i: mc.regions[i] */
 
 /* a conversation: a channel (index) or a contact (6-byte key prefix) */
 typedef struct {
@@ -72,6 +94,7 @@ typedef struct {
     uint8_t   repeats;        /* channel: copies heard from repeaters */
     uint8_t   rep_hops;       /* channel: fewest hops among them */
     int8_t    rep_snr4;       /* channel: best SNR x4 among them */
+    uint8_t   region;         /* received channel message: MC_REG_* or 2 + region index */
     uint32_t  timeout_at;     /* DM: tt_ms() after which we send again */
     char      from[33];
     char      text[MC_TEXT_MAX + 1];
@@ -80,6 +103,7 @@ typedef struct {
 typedef struct {
     int      connected;
     uint32_t gen;             /* bumped on every change the UI shows */
+    uint32_t reload;          /* bumped when the messages are read again (their seq change) */
     char     name[33];        /* our node name */
     char     fw[24];          /* firmware version */
     char     model[41];
@@ -98,12 +122,36 @@ typedef struct {
     uint32_t rx_frames, tx_frames;
     char     region[32];      /* default flood scope, "" = none (whole mesh) */
     uint8_t  region_ok;       /* the radio answered (firmware knows regions) */
+    int      nregions;
+    mc_region_t regions[MC_MAX_REGIONS];
+    /* message sync (the radio's offline queue) */
+    uint8_t  syncing;         /* SYNC_NEXT_MESSAGE loop running */
+    int      sync_n;          /* messages received in this loop */
+    uint32_t sync_since;      /* tt_ms() of its first message */
+    /* region discovery: repeaters asked one after the other */
+    uint8_t  disc_active;
+    int      disc_done, disc_total, disc_answers;   /* asked so far, to ask (reachable directly), answers */
+    int      disc_reps;       /* repeaters known */
+    uint8_t  nb_active;       /* neighbour discovery: answers awaited */
+    int      nb_found, nb_new;
+    uint8_t  disc_phase;      /* 0: reading the advert paths from the radio, 1: asking */
 } mc_state_t;
 
 extern mc_state_t mc;
 
 void mc_init(void);
 void mc_set_region(const char *name);           /* "" or NULL: no region */
+int  mc_region_add(const char *name, int src);    /* index in mc.regions, -1 full */
+int  mc_region_find(const char *name);
+const char *mc_msg_region(const mc_msg_t *m);     /* "#name", "" none/unknown */
+const char *mc_chan_region(int chan);            /* "" radio's default, "-" no region, else a name */
+void mc_set_chan_region(int chan, const char *r);
+void mc_discover_regions(void);
+void mc_discover_neighbours(void);              /* 0-hop request: repeaters in range answer (60 s) */                  /* ask the repeaters with a known path */
+int  mc_join_channel(const char *name);          /* "#name" channel (key from the name); index or -1 */
+void mc_leave_channel(int chan);
+int  mc_conv_unread(const mc_conv_t *c);
+void mc_hist_check(void);                        /* history not read yet (card late, empty view): read it */
 void mc_poll(void);                              /* main loop, cheap when idle */
 void mc_sim(void);                               /* simulator: canned radio */
 int  mc_sim_dev(void);                           /* simulator: radio on the pty named in /tmp/mc-sim-dev */
@@ -129,5 +177,6 @@ void mc_remove_contact(const uint8_t *key32);
 
 /* called by mc.c for a new received message (app_mesh.c: sound) */
 void mesh_notify(const mc_msg_t *m);
+void mesh_sync_done(int n, int notable);         /* end of a sync of n more messages */
 
 #endif

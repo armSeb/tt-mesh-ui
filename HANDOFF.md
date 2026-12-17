@@ -176,6 +176,58 @@ Décision : pas d'assembleur pour l'instant.
   les séquences par U+F0000 + index ; à utiliser (emoji_label_set_text) pour tout texte venant du
   réseau. Les emojis simples et les drapeaux s'affichent aussi sans conversion (zone de saisie, touches).
   Touche 💬 au clavier : messages rapides de la montre. tt_emoji_color.c (Noto) supprimé.
+- 0.9.3 (demandes de Seb du 17/12) :
+  - Régions par canal : le firmware n'a qu'une portée de flood ; avant chaque envoi dans un canal qui a la
+    sienne, CMD_SET_FLOOD_SCOPE_KEY (54, clé 16 octets ; [54,0] = retour au défaut, [54,1] = sans région),
+    puis retour au défaut. Choix enregistrés par nom de canal dans `/mnt/flash/tt-mesh-ui.chregions`
+    (« canal\trégion », « - » = aucune). Bandeau en haut d'un canal (région) → page du canal : comme la
+    radio / aucune / régions connues / nouvelle / découvrir / quitter le canal.
+  - Région d'un message reçu : PUSH_LOG_RX_DATA, flood « transport » (route 0) : code = 2 premiers octets
+    de HMAC-SHA256(clé, type || payload) (0→1, FFFF→FFFE, `mc_hmac_sha256`), essayé avec chaque région
+    connue ; sinon un dictionnaire de ~130 noms (pays, régions, départements, villes) toutes les 3 s au plus.
+    Le GRP_TXT déchiffré donne (canal, horodatage) pour retrouver le message (rx_reg[32]). « · #landes » ou
+    « · région inconnue » dans la bulle ; 7e champ de l'historique (« - » aucune, « ? » inconnue).
+  - Découverte : SEND_ANON_REQ (57) type 0x01 (régions) aux répéteurs au chemin connu, chemin de retour =
+    le nôtre inversé ; réponse PUSH_BINARY_RESPONSE 0x8C [tag4][horloge4]["nom,nom,"]. Régions dans
+    `mc.regions` (MC_RG_USER/RADIO/REPEATER/HEARD, nb de relais, nb de paquets entendus),
+    `/mnt/flash/tt-mesh-ui.regions`.
+  - Rejoindre un canal #mot-clé (clé = SHA-256("#nom")[0..15], CMD_SET_CHANNEL 32) ; quitter (nom vide).
+  - Historique : 6000 messages en mémoire (fichier ramené à 6000 au-delà de 3 Mo, écrit par tampon vidé
+    chaque seconde). Discussion : 40 derniers messages (tous les non-lus au moins, ligne « N nouveaux
+    messages », ouverture dessus), les plus anciens par 30 en arrivant en haut (position gardée), bouton
+    ↓ N quand on lit plus haut. LVGL sur le tas C (LV_STDLIB_CLIB) : plus de limite de 768 Ko.
+  - Non-lus gardés au redémarrage (`tt-mesh-ui/meshcore/unread.txt`).
+  - Synchro : SYNC_NEXT_MESSAGE passe devant la file (après les canaux), pastille « Synchronisation des
+    messages… N » et ⟳ N dans la barre d'état, liste reconstruite au plus toutes les 1,5 s pendant la
+    synchro, un seul bandeau à la fin (« N messages reçus, dont k pour vous »).
+  - Clavier emoji : le premier emoji d'une page (👍, 😀…) était pris pour la touche de catégorie (même
+    texte) : les catégories sont reconnues par position (id 32-37).
+  - Vues du simulateur 29-37 ; `tools/fake_radio.py --many N` (synchro lente), régions, découverte, canaux.
+- 0.9.4 (retour de Seb) : les bandeaux (toast) n'affichaient que « ... » (LONG_DOT + largeur au contenu) :
+  LONG_WRAP. Découverte : les relais sans chemin connu (cas courant : les annonces ne donnent pas de chemin)
+  passent d'abord par une découverte de chemin (CMD 52 → PUSH 0x8D), chemin écrit dans la radio
+  (CMD_ADD_UPDATE_CONTACT 9) puis demande des régions ; 24 relais au plus, les plus récents ; bandeau de
+  bilan à la fin. Régions gardées avec leur origine et leurs compteurs (« nom\tsrc\tnrep\theard »).
+- 0.9.5 (remarque de Seb : la 0.9.4 inondait le réseau) : plus de découverte de chemin. Comme sur la
+  T-Watch Ultra : seuls les relais joignables en direct sont interrogés : chemin du contact, sinon chemin de
+  sa dernière annonce entendue par la radio (CMD_GET_ADVERT_PATH 42 → RESP 22, origine → nous : route =
+  inversée, écrite dans le contact de la radio qui n'en avait pas ; retour = tel quel). 12 au plus, les
+  plus courts, un toutes les 1,5 s, réponses attendues 15 s après le dernier, appariées par tag (la radio
+  relaie aussi les réponses des requêtes précédentes, même format 0x8C).
+- 0.9.6 : salons vides au démarrage (retour de Seb). `hw_sd_mounted()` lisait /proc/mounts dans 2 Ko : au-delà,
+  la carte paraissait absente (ni historique lu, ni écrit) ; 8 Ko et résultat gardé 2 s (appelé à chaque
+  message). Si la carte arrive après l'ouverture de la radio (20 s), `mc_hist_check()` lit l'historique dès
+  qu'elle est montée, remet les messages reçus entre-temps après et les écrit ; idem à l'ouverture de l'app ou
+  d'une discussion si tout est vide et que le fichier existe. `mc.reload` : la discussion ouverte est refaite.
+  Régions : un relais n'annonce que ses régions où il relaie le flood (exportNamesTo(..., REGION_DENY_FLOOD)).
+- 0.9.7 (demandes de Seb) : « Relais à portée » (onglet Relais) : découverte de nœuds à 0 saut comme les
+  applis (CMD_SEND_CONTROL_DATA 55 [0x80, filtre 1<<2, tag, since] ; réponses PUSH 0x8E [snr, rssi, path_len,
+  0x92, snr, tag, clé 32]) ; écoute 30 s ; relais inconnu ajouté à la radio (ADD_UPDATE_CONTACT, chemin
+  direct, nom provisoire « Relais xxxxxxxx » jusqu'à son annonce), relais connu sans chemin → direct.
+  Classements : Discussions = Public, puis non lus, puis non vides, puis vides, A→Z (sans « # ») ; Relais =
+  directs puis plus récents ; Contacts = avec conversation puis plus récents. Recherche rapide (ligne
+  « Rechercher » en tête de liste → barre + clavier, filtre au fil de la frappe, sans casse ni accents).
+  Icône F002 (loupe) ajoutée aux polices (tools/mkfonts.sh, ICON_SEARCH).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 

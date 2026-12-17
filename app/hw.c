@@ -154,9 +154,15 @@ int hw_sim_sd;
 int hw_sd_mounted(void)
 {
     if(hw_sim_sd) return 1;
-    char buf[2048];
+    static uint32_t at;
+    static int last = -1;
+    uint32_t now = tt_ms();
+    if(last == 1 && now - at < 2000) return 1;      /* asked for every message written: cached */
+    static char buf[8192];                         /* /proc/mounts can be long (the 2 Ko buffer missed it) */
     tt_read_file("/proc/mounts", buf, sizeof(buf));
-    return strstr(buf, " /mnt/sdcard ") != 0;
+    last = strstr(buf, " /mnt/sdcard ") != 0;
+    at = now;
+    return last;
 }
 
 static int parse_cfg(const char *path)

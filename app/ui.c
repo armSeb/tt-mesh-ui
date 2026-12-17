@@ -365,9 +365,10 @@ static void update_status(void)
     fmt_time(b); set_text(st_time, b);
     set_text(st_vol, ui_volume_icon());
 
-    int unread = mesh_unread();
-    if(unread) {
-        sprintf(b, ICON_COMMENT " %d", unread);
+    int unread = mesh_unread(), sync = mesh_syncing();
+    if(sync || unread) {
+        if(sync) sprintf(b, LV_SYMBOL_REFRESH " %d", sync);
+        else sprintf(b, ICON_COMMENT " %d", unread);
         set_text(st_mesh, b);
         lv_obj_remove_flag(st_mesh, LV_OBJ_FLAG_HIDDEN);
     } else lv_obj_add_flag(st_mesh, LV_OBJ_FLAG_HIDDEN);
@@ -778,6 +779,6 @@ void ui_sim(int view)
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
     case 15: { extern void calib_start(void); calib_start(); break; }
-    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
+    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }
 }
