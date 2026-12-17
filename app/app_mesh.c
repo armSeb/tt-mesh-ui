@@ -1526,17 +1526,18 @@ static void contact_click(lv_event_t *e)
 }
 static void contact_long(lv_event_t *e) { open_details(lv_event_get_user_data(e)); }
 
-static int conv_cmp(const void *a, const void *b)
-{
-    const conv_row_t *x = a, *y = b;
-    if(x->ts != y->ts) return x->ts < y->ts ? 1 : -1;
-    return x->c.chan - y->c.chan;
-}
 
 static uint32_t seen(const mc_contact_t *c) { return c->heard > c->last_advert ? c->heard : c->last_advert; }
+static uint8_t has_msgs[MC_MAX_CONTACTS];           /* contacts: a private conversation exists */
+static int direct(const mc_contact_t *c) { return c->path_len != 0xFF && (c->path_len & 63) == 0; }
 static int contact_cmp(const void *a, const void *b)
 {
-    uint32_t x = seen(*(mc_contact_t **)a), y = seen(*(mc_contact_t **)b);
+    const mc_contact_t *p = *(mc_contact_t **)a, *q = *(mc_contact_t **)b;
+    if(p->type == MC_T_CHAT) {                     /* with messages first */
+        int hp = has_msgs[p - mc.contacts], hq = has_msgs[q - mc.contacts];
+        if(hp != hq) return hq - hp;
+    } else if(direct(p) != direct(q)) return direct(q) - direct(p);   /* repeaters: direct ones first */
+    uint32_t x = seen(p), y = seen(q);
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
@@ -1563,6 +1564,126 @@ static void join_cb(lv_event_t *e)
               "comme dans l'appli MeshCore. Les canaux privés s'ajoutent depuis le téléphone.", join_done);
 }
 
+/* ---------------------------------------------------------------- quick search */
+static char m_query[40];
+static lv_obj_t *m_sbar, *m_sta, *m_skb;
+static void list_rebuild(void);
+static void m_layout(void);
+
+/* lower case, accents off (é -> e, ç -> c...): "deb" finds "Débora" */
+static void fold(char *d, int n, const char *s)
+{
+    static const char lat[] = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";   /* U+00E0..U+00FF */
+    int k = 0;
+    for(const uint8_t *p = (const uint8_t *)s; *p && k < n - 1; p++) {
+        uint8_t c = *p;
+        if(c == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) {   /* Latin-1 letters, both cases */
+            int v = (p[1] & 0x3F) | 0x40;              /* 0xC0..0xFF -> 0x40..0x7F */
+            v = (v & 0x1F);                            /* index in the lower-case block */
+            d[k++] = lat[v];
+            p++;
+        } else d[k++] = c >= 'A' && c <= 'Z' ? c + 32 : c;
+    }
+    d[k] = 0;
+}
+
+static int name_match(const char *name)
+{
+    if(!m_query[0]) return 1;
+    const char *q = m_query;
+    while(*q == '#' || *q == ' ') q++;
+    if(!*q) return 1;
+    char fn[80], fq[48];
+    fold(fn, sizeof(fn), name);
+    fold(fq, sizeof(fq), q);
+    return strstr(fn, fq) != 0;
+}
+
+static void s_kb_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_add_flag(m_skb, LV_OBJ_FLAG_HIDDEN);   /* the filter stays */
+    m_layout();
+}
+
+static void s_ta_cb(lv_event_t *e)
+{
+    lv_event_code_t c = lv_event_get_code(e);
+    if(c == LV_EVENT_CLICKED || c == LV_EVENT_FOCUSED) { lv_obj_remove_flag(m_skb, LV_OBJ_FLAG_HIDDEN); m_layout(); }
+    else if(c == LV_EVENT_VALUE_CHANGED) {
+        const char *t = lv_textarea_get_text(m_sta);
+        if(strcmp(t, m_query)) {
+            snprintf(m_query, sizeof(m_query), "%s", t);
+            lv_obj_scroll_to_y(m_list, 0, LV_ANIM_OFF);
+            list_rebuild();
+        }
+    }
+}
+
+static void search_close(lv_event_t *e)
+{
+    (void)e;
+    m_query[0] = 0;
+    lv_textarea_set_text(m_sta, "");
+    lv_obj_add_flag(m_sbar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(m_skb, LV_OBJ_FLAG_HIDDEN);
+    m_layout();
+    list_rebuild();
+}
+
+static void search_open(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_remove_flag(m_sbar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(m_skb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_state(m_sta, LV_STATE_FOCUSED);
+    m_layout();
+}
+
+/* first row of a list: the search entry, or what is searched */
+static void search_row(void)
+{
+    if(!lv_obj_has_flag(m_sbar, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_obj_t *r = ui_plain(m_list);
+    lv_obj_set_size(r, LV_PCT(100), 40);
+    lv_obj_t *p = ui_plain(r);
+    lv_obj_set_size(p, SCR_W - 20, 30);
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, COL_PANEL, 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(p, COL_PANEL2, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(p, 15, 0);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(p, search_open, LV_EVENT_CLICKED, 0);
+    lv_obj_t *l = ui_label(p, &tt_font_14, COL_DIM, ICON_SEARCH "  Rechercher");
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);
+}
+
+static void no_match(void)
+{
+    char b[64];
+    snprintf(b, sizeof(b), "Rien pour « %s »", m_query);
+    ui_list_note(m_list, b);
+}
+
+/* ---------------------------------------------------------------- order of the lists */
+static const char *sort_name(const char *n) { while(*n == '#') n++; return n; }
+
+static int conv_group(const conv_row_t *r)   /* Public, unread, not empty, empty */
+{
+    if(!r->c.is_dm && r->c.chan == 0) return 0;
+    if(r->unread) return 1;
+    return r->last >= 0 ? 2 : 3;
+}
+
+static int conv_sort(const void *a, const void *b)
+{
+    const conv_row_t *x = a, *y = b;
+    int gx = conv_group(x), gy = conv_group(y);
+    if(gx != gy) return gx - gy;
+    return strcasecmp(sort_name(mc_conv_name(&x->c)), sort_name(mc_conv_name(&y->c)));
+}
+
 static void build_chats(void)
 {
     int n = 0;
@@ -1581,8 +1702,11 @@ static void build_chats(void)
     for(int i = 0; i < n; i++) {
         convs[i].last = mc_conv_last(&convs[i].c);
         convs[i].ts = convs[i].last >= 0 ? mc_msg_at(convs[i].last)->ts : 0;
+        mc_contact_t *ct = convs[i].c.is_dm ? mc_contact_by_prefix(convs[i].c.key) : 0;
+        convs[i].unread = convs[i].c.is_dm ? (ct ? ct->unread : 0) : mc.channels[convs[i].c.chan].unread;
     }
-    qsort(convs, n, sizeof(convs[0]), conv_cmp);
+    qsort(convs, n, sizeof(convs[0]), conv_sort);
+    if(n) search_row();
     if(!n) {
         if(mc.connected) {
             empty_note(m_list, ICON_COMMENTS, "Aucun canal", "Rejoignez un canal #mot-clé ci-dessous, ou depuis l'appli du téléphone.");
@@ -1592,8 +1716,11 @@ static void build_chats(void)
                         "Compagnon attendu sur " MC_DEV " à 115200 bauds (firmware companion_radio_serial).");
         return;
     }
-    for(int i = 0; i < n && i < MAX_ROWS; i++) {
+    int shown = 0;
+    for(int i = 0; i < n && shown < MAX_ROWS; i++) {
         conv_row_t *r = &convs[i];
+        if(!name_match(mc_conv_name(&r->c))) continue;
+        shown++;
         const mc_msg_t *m = r->last >= 0 ? mc_msg_at(r->last) : 0;
         char sub[MC_TEXT_MAX + 40], tm[16] = "";
         if(m) {
@@ -1603,8 +1730,7 @@ static void build_chats(void)
             fmt_time(tm, sizeof(tm), m->ts, 1);
         } else strcpy(sub, "Aucun message");
         const char *name = mc_conv_name(&r->c);
-        uint16_t unread = r->c.is_dm ? (mc_contact_by_prefix(r->c.key) ? mc_contact_by_prefix(r->c.key)->unread : 0)
-                                     : mc.channels[r->c.chan].unread;
+        uint16_t unread = r->unread;
         lv_obj_t *rw;
         if(r->c.is_dm) {
             char ini[8]; initial(ini, name);
@@ -1614,17 +1740,47 @@ static void build_chats(void)
                      r->c.chan == 0 ? 0x238636 : name_color(name), name, sub, tm, unread);
         lv_obj_add_event_cb(rw, conv_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    if(mc.connected) click_item(m_list, LV_SYMBOL_PLUS, "Rejoindre un canal #…", "", join_cb, 0);
+    if(!shown) no_match();
+    if(mc.connected && !m_query[0]) click_item(m_list, LV_SYMBOL_PLUS, "Rejoindre un canal #…", "", join_cb, 0);
+}
+
+static void nb_cb(lv_event_t *e)
+{
+    (void)e;
+    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(mc.nb_active) { toast("Écoute des relais en cours…"); return; }
+    mc_discover_neighbours();
+    toast(LV_SYMBOL_WIFI "  Appel aux relais à portée (sans flood)…");
 }
 
 static void build_contacts(int repeaters)
 {
-    int n = 0;
+    int n = 0, total = 0;
+    memset(has_msgs, 0, sizeof(has_msgs));
+    if(!repeaters)
+        for(int i = 0; i < mc.nmsgs; i++) {
+            const mc_msg_t *m = mc_msg_at(i);
+            if(!m->conv.is_dm) continue;
+            mc_contact_t *c = mc_contact_by_prefix(m->conv.key);
+            if(c) has_msgs[c - mc.contacts] = 1;
+        }
     for(int i = 0; i < mc.ncontacts; i++) {
         int t = mc.contacts[i].type;
-        if(repeaters ? t != MC_T_CHAT : t == MC_T_CHAT) sorted[n++] = &mc.contacts[i];
+        if(repeaters ? t == MC_T_CHAT : t != MC_T_CHAT) continue;
+        total++;
+        if(name_match(mc.contacts[i].name)) sorted[n++] = &mc.contacts[i];
     }
     qsort(sorted, n, sizeof(sorted[0]), contact_cmp);
+    if(total) search_row();
+    if(repeaters && !m_query[0]) {
+        char v[32] = "";
+        if(mc.nb_active) snprintf(v, sizeof(v), "écoute… %d", mc.nb_found);
+        else if(mc.nb_found) snprintf(v, sizeof(v), "%d trouvé%s%s", mc.nb_found, mc.nb_found > 1 ? "s" : "",
+                                      mc.nb_new ? " (nouveaux ajoutés)" : "");
+        else v[0] = 0;
+        click_item(m_list, LV_SYMBOL_WIFI, "Relais à portée", v, nb_cb, 0);
+    }
+    if(total && !n) { no_match(); return; }
     if(!n) {
         empty_note(m_list, repeaters ? ICON_TOWER : ICON_USERS,
                    repeaters ? "Aucun répéteur connu" : "Aucun contact",
@@ -1635,7 +1791,9 @@ static void build_contacts(int repeaters)
         mc_contact_t *c = sorted[i];
         char sub[80], ago[32];
         fmt_ago(ago, sizeof(ago), seen(c));
-        snprintf(sub, sizeof(sub), "%s%s%s%s", repeaters ? type_name(c->type) : "", repeaters ? " · " : "",
+        char nb[24] = "";
+        if(c->nb_at && tz_now_utc() - c->nb_at < 3600) snprintf(nb, sizeof(nb), "à portée, SNR %d · ", c->nb_snr4 / 4);
+        snprintf(sub, sizeof(sub), "%s%s%s%s%s", nb, repeaters && !nb[0] ? type_name(c->type) : "", repeaters && !nb[0] ? " · " : "",
                  hops_txt(c->path_len), ago[0] ? " · " : "");
         strncat(sub, ago, sizeof(sub) - strlen(sub) - 1);
         lv_obj_t *rw;
@@ -1715,6 +1873,7 @@ static void tab_cb(lv_event_t *e)
     int t = (intptr_t)lv_event_get_user_data(e);
     if(t == m_tab) { lv_obj_scroll_to_y(m_list, 0, LV_ANIM_ON); return; }
     m_tab = t;
+    if(t == TAB_RADIO && !lv_obj_has_flag(m_sbar, LV_OBJ_FLAG_HIDDEN)) search_close(0);
     lv_obj_scroll_to_y(m_list, 0, LV_ANIM_OFF);
     tabs_update();
     list_rebuild();
@@ -1757,6 +1916,14 @@ static void sync_update(void)
     lv_obj_remove_flag(m_sync, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void m_layout(void)
+{
+    int sb = !lv_obj_has_flag(m_sbar, LV_OBJ_FLAG_HIDDEN) ? 42 : 0;
+    int kb = !lv_obj_has_flag(m_skb, LV_OBJ_FLAG_HIDDEN) ? lv_obj_get_height(m_skb) : 0;
+    lv_obj_set_pos(m_list, 0, TABS_H + sb);
+    lv_obj_set_height(m_list, LIST_H - sb - kb);
+}
+
 static void mesh_build(lv_obj_t *page)
 {
     lv_obj_t *tabs = ui_plain(page);
@@ -1794,6 +1961,38 @@ static void mesh_build(lv_obj_t *page)
     lv_obj_set_scrollbar_mode(m_list, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_flex_flow(m_list, LV_FLEX_FLOW_COLUMN);
     m_gen = ~0u;
+
+    /* quick search: a bar under the tabs, its keyboard at the bottom */
+    m_sbar = ui_plain(page);
+    lv_obj_set_size(m_sbar, SCR_W, 42);
+    lv_obj_set_pos(m_sbar, 0, TABS_H);
+    lv_obj_set_style_bg_color(m_sbar, COL_BAR, 0);
+    lv_obj_set_style_bg_opa(m_sbar, LV_OPA_COVER, 0);
+    m_sta = lv_textarea_create(m_sbar);
+    lv_textarea_set_one_line(m_sta, 1);
+    lv_textarea_set_max_length(m_sta, sizeof(m_query) - 1);
+    lv_textarea_set_placeholder_text(m_sta, "Nom à chercher…");
+    lv_obj_set_size(m_sta, SCR_W - 60, 32);
+    lv_obj_align(m_sta, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_set_style_text_font(m_sta, &tt_font_14, 0);
+    lv_obj_set_style_radius(m_sta, 16, 0);
+    lv_obj_set_style_bg_color(m_sta, COL_PANEL, 0);
+    lv_obj_set_style_border_width(m_sta, 0, 0);
+    lv_obj_set_style_pad_ver(m_sta, 6, 0);
+    lv_obj_set_style_pad_hor(m_sta, 14, 0);
+    lv_obj_add_event_cb(m_sta, s_ta_cb, LV_EVENT_ALL, 0);
+    lv_obj_t *x = circle(m_sbar, 32, 0);
+    lv_obj_set_style_bg_color(x, COL_PANEL2, 0);
+    lv_obj_add_flag(x, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(x, 6);
+    lv_obj_align(x, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_center(ui_label(x, &tt_font_14, lv_color_white(), LV_SYMBOL_CLOSE));
+    lv_obj_add_event_cb(x, search_close, LV_EVENT_CLICKED, 0);
+    lv_obj_add_flag(m_sbar, LV_OBJ_FLAG_HIDDEN);
+    m_skb = make_keyboard(page, m_sta);
+    lv_obj_add_event_cb(m_skb, s_kb_cb, LV_EVENT_READY, 0);
+    lv_obj_add_event_cb(m_skb, s_kb_cb, LV_EVENT_CANCEL, 0);
+    lv_obj_add_flag(m_skb, LV_OBJ_FLAG_HIDDEN);
 
     m_sync = ui_plain(page);
     lv_obj_set_size(m_sync, LV_SIZE_CONTENT, 30);
@@ -1861,6 +2060,7 @@ static void sim_live_timer(lv_timer_t *t)          /* with tools/fake_radio.py: 
     if(!mc.connected || !mc.channels[0].used || !mc.region_ok) return;
     lv_timer_delete(t);
     if(v == 36) { open_regions(0); rp_discover(0); }
+    if(v == 40) { m_tab = TAB_REPEATERS; tabs_update(); list_rebuild(); nb_cb(0); }
     if(v == 37) {
         join_done("Rando");
         mc_set_chan_region(1, "landes");
@@ -1881,7 +2081,13 @@ void mesh_sim(int view)
     if(view == 31) { open_chan_page(1); return; }
     if(view == 32) { mc_conv_t c = { 0, 2, { 0 } }; open_chat(&c); return; }        /* unread line */
     if(view == 33) { mc.syncing = 1; mc.sync_n = 37; mc.sync_since = 0; m_gen = ~0u; mesh_tick(); return; }
-    if(view == 36 || view == 37) { lv_timer_create(sim_live_timer, 100, (void *)(intptr_t)view); return; }
+    if(view == 38) { search_open(0); lv_textarea_set_text(m_sta, "es"); return; }
+    if(view == 39) {
+        mc.contacts[1].nb_at = tz_now_utc() - 60; mc.contacts[1].nb_snr4 = 30; mc.contacts[1].path_len = 0;
+        mc.nb_found = 1;
+        m_tab = TAB_REPEATERS; tabs_update(); list_rebuild(); return;
+    }
+    if(view == 36 || view == 37 || view == 40) { lv_timer_create(sim_live_timer, 100, (void *)(intptr_t)view); return; }
     if(view == 35) {                                   /* first emoji of a page (was taken for its category key) */
         mc_conv_t c = { 0, 0, { 0 } };
         open_chat(&c); kb_show(1);

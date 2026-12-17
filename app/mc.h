@@ -41,6 +41,8 @@ typedef struct {
     uint32_t heard;           /* our clock (UTC) when last heard, 0 = never this session */
     uint8_t  out_path[64];    /* repeater hashes towards it (path_len says how many, and their size) */
     uint16_t unread;
+    int8_t   nb_snr4;         /* neighbour discovery: SNR x4 of its answer */
+    uint32_t nb_at;           /* our clock (UTC) of that answer, 0 = not found as a neighbour */
 } mc_contact_t;
 
 typedef struct {
@@ -130,6 +132,8 @@ typedef struct {
     uint8_t  disc_active;
     int      disc_done, disc_total, disc_answers;   /* asked so far, to ask (reachable directly), answers */
     int      disc_reps;       /* repeaters known */
+    uint8_t  nb_active;       /* neighbour discovery: answers awaited */
+    int      nb_found, nb_new;
     uint8_t  disc_phase;      /* 0: reading the advert paths from the radio, 1: asking */
 } mc_state_t;
 
@@ -142,7 +146,8 @@ int  mc_region_find(const char *name);
 const char *mc_msg_region(const mc_msg_t *m);     /* "#name", "" none/unknown */
 const char *mc_chan_region(int chan);            /* "" radio's default, "-" no region, else a name */
 void mc_set_chan_region(int chan, const char *r);
-void mc_discover_regions(void);                  /* ask the repeaters with a known path */
+void mc_discover_regions(void);
+void mc_discover_neighbours(void);              /* 0-hop request: repeaters in range answer (60 s) */                  /* ask the repeaters with a known path */
 int  mc_join_channel(const char *name);          /* "#name" channel (key from the name); index or -1 */
 void mc_leave_channel(int chan);
 int  mc_conv_unread(const mc_conv_t *c);

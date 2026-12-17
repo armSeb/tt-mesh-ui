@@ -51,6 +51,8 @@ mc_state_t mc;
 #define CMD_SEND_ANON_REQ        57
 #define CMD_ADD_UPDATE_CONTACT    9
 #define CMD_GET_ADVERT_PATH      42
+#define CMD_SEND_CONTROL_DATA    55
+#define PUSH_CONTROL_DATA      0x8E
 #define CMD_SET_DEFAULT_FLOOD_SCOPE 63
 #define CMD_GET_DEFAULT_FLOOD_SCOPE 64
 
@@ -817,6 +819,7 @@ static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
 
 static int sync_notable;
 static void disc_sent(uint32_t tag);
+static void nb_answer(const uint8_t *f, int len);
 static void disc_answer(uint32_t tag, const uint8_t *d, int n);
 static void disc_advert_path(const uint8_t *key, const uint8_t *f, int len);
 static void scope_push(const char *r);
@@ -1045,6 +1048,9 @@ static void on_frame(const uint8_t *f, int len)
             if(mc.sync_n > 1 && !sim) mesh_sync_done(mc.sync_n - 1, sync_notable);
             mc.syncing = 0; mc.gen++;
         }
+        break;
+    case PUSH_CONTROL_DATA:
+        if(len >= 4) nb_answer(f, len);
         break;
     case RESP_ADVERT_PATH:
         if(cmd == CMD_GET_ADVERT_PATH) disc_advert_path(cur.d + 2, f, len);
@@ -1404,6 +1410,74 @@ void mc_discover_regions(void)
     mc.gen++;
 }
 
+/* ------------------------------------------------------------ neighbours
+ * Node discovery (as the phone apps): a zero-hop control packet
+ * [0x80 | prefix_only, type filter, tag 4, since 4]; repeaters in range answer
+ * after a random delay with [0x90 | type, their SNR, tag 4, public key 32],
+ * pushed by the radio as PUSH_CONTROL_DATA [0x8E, snr, rssi, path_len, data].
+ * Nothing is flooded. A repeater not in the contacts yet is added to the
+ * radio (direct path, temporary name until its advert). */
+static uint32_t nb_tag, nb_until;
+
+void mc_discover_neighbours(void)
+{
+    if(!mc.connected) return;
+    uint8_t b[1 + 10];
+    nb_tag = (tt_ms() * 2654435761u) ^ now_utc();
+    if(!nb_tag) nb_tag = 1;
+    b[0] = CMD_SEND_CONTROL_DATA;
+    b[1] = 0x80;                                     /* NODE_DISCOVER_REQ, whole keys */
+    b[2] = 1 << MC_T_REPEATER;
+    wr32(b + 3, nb_tag);
+    wr32(b + 7, 0);                                  /* since: all */
+    q_push(b, sizeof(b));
+    nb_until = tt_ms() + 30000;
+    mc.nb_active = 1; mc.nb_found = 0; mc.nb_new = 0;
+    mc.gen++;
+}
+
+static void nb_answer(const uint8_t *f, int len)
+{
+    const uint8_t *d = f + 4;
+    int n = len - 4;
+    if(!mc.nb_active || n < 6 + 32 || (d[0] & 0xF0) != 0x90 || rd32(d + 2) != nb_tag) return;
+    const uint8_t *key = d + 6;
+    if(!memcmp(key, mc.self_key, 32)) return;
+    mc_contact_t *ct = 0;
+    for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, key, 32)) ct = &mc.contacts[i];
+    if(ct && ct->nb_at && ct->nb_at == now_utc()) return;
+    int add = !ct, set_path = ct && ct->path_len == 0xFF;
+    if(add) {
+        if(mc.ncontacts >= MC_MAX_CONTACTS) return;
+        ct = &mc.contacts[mc.ncontacts++];
+        memset(ct, 0, sizeof(*ct));
+        memcpy(ct->key, key, 32);
+        ct->type = d[0] & 0x0F ? d[0] & 0x0F : MC_T_REPEATER;
+        snprintf(ct->name, sizeof(ct->name), "Relais %02x%02x%02x%02x", key[0], key[1], key[2], key[3]);
+        mc.nb_new++;
+    }
+    if(add || set_path) {                            /* in range: a direct route */
+        ct->path_len = 0;
+        memset(ct->out_path, 0, sizeof(ct->out_path));
+        uint8_t b[1 + 32 + 3 + 64 + 32 + 12];
+        int k = 0;
+        b[k++] = CMD_ADD_UPDATE_CONTACT;
+        memcpy(b + k, ct->key, 32); k += 32;
+        b[k++] = ct->type; b[k++] = ct->flags; b[k++] = 0;
+        memset(b + k, 0, 64); k += 64;
+        memset(b + k, 0, 32); memcpy(b + k, ct->name, strlen(ct->name) < 32 ? strlen(ct->name) : 32); k += 32;
+        wr32(b + k, ct->last_advert); k += 4;
+        wr32(b + k, (uint32_t)ct->lat); k += 4;
+        wr32(b + k, (uint32_t)ct->lon); k += 4;
+        q_push(b, k);
+    }
+    ct->nb_snr4 = (int8_t)f[1];
+    ct->nb_at = now_utc() ? now_utc() : 1;
+    ct->heard = now_utc();
+    mc.nb_found++;
+    mc.gen++;
+}
+
 void mc_set_name(const char *name)
 {
     uint8_t b[34];
@@ -1518,6 +1592,7 @@ void mc_poll(void)
     }
     if(mc.syncing && (int32_t)(now - last_rx) > 10000) { mc.syncing = 0; mc.gen++; }   /* the end of the sync was lost */
     if(mc.disc_active) disc_tick(now);
+    if(mc.nb_active && (int32_t)(now - nb_until) > 0) { mc.nb_active = 0; mc.gen++; }
     {
         static uint32_t last_flush, last_unread;
         if(now - last_flush > 1000) { last_flush = now; hist_flush(); }

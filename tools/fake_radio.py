@@ -133,6 +133,13 @@ def handle(f):
             send(bytes([22]) + struct.pack('<I', NOW - 200) + bytes([0x42, 0xA1, 0xA2, 0xB1, 0xB2]))
         else:
             send(bytes([1, 2]))
+    elif c == 55:                                 # SEND_CONTROL_DATA: node discovery, two repeaters answer
+        tag = f[3:7]
+        log('node discover, filter', f[2], 'tag', tag.hex())
+        send(bytes([0]))
+        for k, k0 in enumerate((0x10, 0x70)):
+            key = bytes((k0 + i) & 0xFF for i in range(32))
+            pending_push.append(('bin', time.time() + 0.8 + k, bytes([0x8E, 24 - 8 * k, 0xA0, 0, 0x92, 20]) + tag + key))
     elif c == 9:                                  # ADD_UPDATE_CONTACT
         log('contact update', f[1:7].hex(), 'path_len', hex(f[35]), 'path', f[36:40].hex(), 'name', f[100:132].split(b'\0')[0])
         send(bytes([0]))

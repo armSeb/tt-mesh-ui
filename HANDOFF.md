@@ -220,6 +220,14 @@ Décision : pas d'assembleur pour l'instant.
   qu'elle est montée, remet les messages reçus entre-temps après et les écrit ; idem à l'ouverture de l'app ou
   d'une discussion si tout est vide et que le fichier existe. `mc.reload` : la discussion ouverte est refaite.
   Régions : un relais n'annonce que ses régions où il relaie le flood (exportNamesTo(..., REGION_DENY_FLOOD)).
+- 0.9.7 (demandes de Seb) : « Relais à portée » (onglet Relais) : découverte de nœuds à 0 saut comme les
+  applis (CMD_SEND_CONTROL_DATA 55 [0x80, filtre 1<<2, tag, since] ; réponses PUSH 0x8E [snr, rssi, path_len,
+  0x92, snr, tag, clé 32]) ; écoute 30 s ; relais inconnu ajouté à la radio (ADD_UPDATE_CONTACT, chemin
+  direct, nom provisoire « Relais xxxxxxxx » jusqu'à son annonce), relais connu sans chemin → direct.
+  Classements : Discussions = Public, puis non lus, puis non vides, puis vides, A→Z (sans « # ») ; Relais =
+  directs puis plus récents ; Contacts = avec conversation puis plus récents. Recherche rapide (ligne
+  « Rechercher » en tête de liste → barre + clavier, filtre au fil de la frappe, sans casse ni accents).
+  Icône F002 (loupe) ajoutée aux polices (tools/mkfonts.sh, ICON_SEARCH).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 

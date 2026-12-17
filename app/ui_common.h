@@ -66,6 +66,7 @@ extern int ui_scr_w, ui_scr_h;          /* set from the framebuffer before ui_in
 #define ICON_CHECK2    "\xEF\x95\xA0"   /* F560 check double */
 #define ICON_USERS     "\xEF\x83\x80"   /* F0C0 */
 #define ICON_DOTS      "\xEF\x92\xAD"   /* F4AD comment dots */
+#define ICON_SEARCH    "\xEF\x80\x82"   /* F002 */
 
 typedef struct app {
     const char *icon;
