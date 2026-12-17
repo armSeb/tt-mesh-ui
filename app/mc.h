@@ -127,7 +127,9 @@ typedef struct {
     uint32_t sync_since;      /* tt_ms() of its first message */
     /* region discovery: repeaters asked one after the other */
     uint8_t  disc_active;
-    int      disc_done, disc_total, disc_answers;
+    int      disc_done, disc_total, disc_answers;   /* asked so far, to ask (reachable directly), answers */
+    int      disc_reps;       /* repeaters known */
+    uint8_t  disc_phase;      /* 0: reading the advert paths from the radio, 1: asking */
 } mc_state_t;
 
 extern mc_state_t mc;

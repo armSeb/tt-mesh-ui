@@ -208,6 +208,12 @@ Décision : pas d'assembleur pour l'instant.
   passent d'abord par une découverte de chemin (CMD 52 → PUSH 0x8D), chemin écrit dans la radio
   (CMD_ADD_UPDATE_CONTACT 9) puis demande des régions ; 24 relais au plus, les plus récents ; bandeau de
   bilan à la fin. Régions gardées avec leur origine et leurs compteurs (« nom\tsrc\tnrep\theard »).
+- 0.9.5 (remarque de Seb : la 0.9.4 inondait le réseau) : plus de découverte de chemin. Comme sur la
+  T-Watch Ultra : seuls les relais joignables en direct sont interrogés : chemin du contact, sinon chemin de
+  sa dernière annonce entendue par la radio (CMD_GET_ADVERT_PATH 42 → RESP 22, origine → nous : route =
+  inversée, écrite dans le contact de la radio qui n'en avait pas ; retour = tel quel). 12 au plus, les
+  plus courts, un toutes les 1,5 s, réponses attendues 15 s après le dernier, appariées par tag (la radio
+  relaie aussi les réponses des requêtes précédentes, même format 0x8C).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 

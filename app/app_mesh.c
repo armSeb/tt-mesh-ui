@@ -1323,9 +1323,7 @@ static void rp_discover(lv_event_t *e)
     for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].type == MC_T_REPEATER) n++;
     if(!n) { toast("Aucun relais connu : attendez leurs annonces"); return; }
     mc_discover_regions();
-    char b[96];
-    snprintf(b, sizeof(b), ICON_COMPASS "  Interrogation de %d relais (chemin cherché si inconnu)…", mc.disc_total);
-    toast(b);
+    toast(ICON_COMPASS "  Recherche des relais joignables en direct…");
 }
 
 static void rp_leave(lv_event_t *e)                 /* second touch confirms */
@@ -1367,7 +1365,8 @@ static void rp_build(void)
         click_item(rp_list, r->src & MC_RG_REPEATER ? ICON_TOWER : ICON_PIN, n, v, rp_click, (void *)(intptr_t)i);
     }
     click_item(rp_list, LV_SYMBOL_PLUS, "Nouvelle région…", "", rp_new, 0);
-    if(mc.disc_active) snprintf(v, sizeof(v), "en cours %d/%d", mc.disc_done, mc.disc_total);
+    if(mc.disc_active && !mc.disc_phase) snprintf(v, sizeof(v), "recherche…");
+    else if(mc.disc_active) snprintf(v, sizeof(v), "en cours %d/%d", mc.disc_done, mc.disc_total);
     else if(mc.disc_total) snprintf(v, sizeof(v), "%d réponse%s", mc.disc_answers, mc.disc_answers > 1 ? "s" : "");
     else v[0] = 0;
     click_item(rp_list, ICON_COMPASS, "Découvrir les régions", v, rp_discover, 0);
@@ -1385,8 +1384,8 @@ static void rp_build(void)
     } else
         ui_list_note(rp_list, "Avec une région, vos messages en flood (canaux, annonces, privés sans chemin) ne sont "
                               "répétés que par les répéteurs de cette région. Réglage enregistré dans la radio. "
-                              "« Découvrir » demande leurs régions aux relais (les plus récents, chemin cherché d'abord "
-                              "s'il est inconnu) ; la liste est gardée dans la mémoire du TomTom.");
+                              "« Découvrir » demande leurs régions aux relais joignables en direct (chemin connu ou "
+                              "annonce récente, 12 au plus) ; la liste est gardée dans la mémoire du TomTom.");
     lv_obj_update_layout(rp_list);
     lv_obj_scroll_to_y(rp_list, y, LV_ANIM_OFF);
 }
@@ -1401,9 +1400,10 @@ static void disc_watch(void)
     int nr = 0;
     for(int i = 0; i < mc.nregions; i++) if(mc.regions[i].nrep) nr++;
     char b[96];
-    if(mc.disc_answers) snprintf(b, sizeof(b), ICON_COMPASS "  %d relais sur %d ont répondu : %d région%s",
-                                 mc.disc_answers, mc.disc_total, nr, nr > 1 ? "s" : "");
-    else snprintf(b, sizeof(b), ICON_COMPASS "  Aucun des %d relais n'a répondu", mc.disc_total);
+    if(!mc.disc_total) snprintf(b, sizeof(b), ICON_COMPASS "  Aucun des %d relais n'est joignable en direct (chemin ou annonce récente)", mc.disc_reps);
+    else if(mc.disc_answers) snprintf(b, sizeof(b), ICON_COMPASS "  %d relais sur %d ont répondu : %d région%s",
+                                      mc.disc_answers, mc.disc_total, nr, nr > 1 ? "s" : "");
+    else snprintf(b, sizeof(b), ICON_COMPASS "  Aucune réponse des %d relais interrogés (hors de portée, ou firmware trop ancien)", mc.disc_total);
     toast(b);
 }
 
