@@ -60,6 +60,20 @@ void mc_sha256(uint8_t out[32], const void *data, int len)
     for(int i = 0; i < 8; i++) { out[4 * i] = h[i] >> 24; out[4 * i + 1] = h[i] >> 16; out[4 * i + 2] = h[i] >> 8; out[4 * i + 3] = h[i]; }
 }
 
+/* HMAC-SHA256 (key <= 64 bytes, message <= 320 bytes): MeshCore transport codes */
+void mc_hmac_sha256(uint8_t out[32], const uint8_t *key, int klen, const void *msg, int len)
+{
+    static uint8_t buf[64 + 320];
+    uint8_t ih[32];
+    if(len > 320) len = 320;
+    for(int i = 0; i < 64; i++) buf[i] = (i < klen ? key[i] : 0) ^ 0x36;
+    memcpy(buf + 64, msg, len);
+    mc_sha256(ih, buf, 64 + len);
+    for(int i = 0; i < 64; i++) buf[i] = (i < klen ? key[i] : 0) ^ 0x5c;
+    memcpy(buf + 64, ih, 32);
+    mc_sha256(out, buf, 96);
+}
+
 /* ------------------------------------------------------------- AES-128 decrypt */
 
 static uint8_t sbox[256], isbox[256];

@@ -6,8 +6,9 @@
 
 Frame layouts follow MeshCore examples/companion_radio/MyMesh.cpp (v1.19).
 Each command and its answer are logged on stderr. Stops after 60 s.
+With --many N, N more messages wait in the queue and come slowly (sync view).
 """
-import os, struct, sys, time, select, tty
+import hashlib, hmac, os, struct, sys, time, select, tty
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 M, S = os.openpty()
@@ -56,9 +57,32 @@ def dm(k0, hops, ts, text):
     return bytes([16, 28, 0, 0]) + key6 + bytes([hops, 0]) + struct.pack('<I', ts) + text.encode()
 
 
+def region_key(name):
+    return hashlib.sha256(('#' + name).encode()).digest()[:16]
+
+
+def scoped(idx, ts, name, text, region, hops=1):
+    """raw GRP_TXT heard with a region (transport flood): PUSH_LOG_RX_DATA payload"""
+    pt = struct.pack('<I', ts) + b'\0' + (name + ': ' + text).encode()
+    pt += bytes(-len(pt) % 16)
+    ct = Cipher(algorithms.AES(SECRET[idx]), modes.ECB()).encryptor().update(pt)
+    chash = hashlib.sha256(SECRET[idx]).digest()[0]
+    payload = bytes([chash, 0, 0]) + ct
+    code = struct.unpack('<H', hmac.new(region_key(region), bytes([5]) + payload, hashlib.sha256).digest()[:2])[0]
+    code = 1 if code == 0 else 0xFFFE if code == 0xFFFF else code
+    hdr = 5 << 2 | 0                              # GRP_TXT, transport flood
+    return bytes([0x88, 30, 0xA8, hdr]) + struct.pack('<HH', code, 0) + bytes([hops]) + bytes(hops) + payload
+
+
+MANY = int(sys.argv[sys.argv.index('--many') + 1]) if '--many' in sys.argv else 0
+SLOW = 0.12 if MANY else 0
+
 queue += [chan_msg(0, 2, NOW - 900, 'Alice: Salut depuis la vraie trame !'),
           chan_msg(1, 0xFF, NOW - 60, 'Bob: Réunion à 18 h ?'),
           dm(0x30, 1, NOW - 30, 'Coucou, tu me reçois en privé ?')]
+
+for i in range(MANY):
+    queue.append(chan_msg(i % 2, i % 3, NOW - 80000 + i * 600, 'Alice: message en attente n°%d' % (i + 1)))
 
 pending_push = []
 contacts_iter = None
@@ -89,7 +113,25 @@ def handle(f):
         else:
             send(bytes([18, i]) + CHANNELS.get(i, '').encode().ljust(32, b'\0') + SECRET.get(i, bytes(16)))
     elif c == 10:                                 # SYNC_NEXT_MESSAGE
+        time.sleep(SLOW)
         send(queue.pop(0) if queue else bytes([10]))
+    elif c == 32:                                 # SET_CHANNEL
+        name = f[2:34].split(b'\0')[0].decode()
+        log('channel', f[1], repr(name), 'secret', f[34:50].hex())
+        if name:
+            CHANNELS[f[1]] = name
+            SECRET[f[1]] = f[34:50]
+        else:
+            CHANNELS.pop(f[1], None)
+        send(bytes([0]))
+    elif c == 54:                                 # SET_FLOOD_SCOPE_KEY
+        log('scope', f[1:].hex())
+        send(bytes([0]))
+    elif c == 57:                                 # SEND_ANON_REQ: regions of a repeater
+        log('anon req to', f[1:7].hex(), 'data', f[33:].hex())
+        send(bytes([6, 0, 0x11, 0x22, 0x33, 0x44]) + struct.pack('<I', 1500))
+        pending_push.append(('bin', time.time() + 0.7,
+                             bytes([0x8C, 0, 0x11, 0x22, 0x33, 0x44]) + struct.pack('<I', NOW) + b'landes,fr,pays-basque,'))
     elif c == 20:                                 # GET_BATT_AND_STORAGE
         send(bytes([12]) + struct.pack('<HII', 3987, 100, 1000))
     elif c == 3:                                  # SEND_CHANNEL_TXT_MSG
@@ -149,7 +191,7 @@ while time.time() < t_end:
             send(bytes([4]) + struct.pack('<I', NOW))
             contacts_iter = None
     for p in list(pending_push):
-        if isinstance(p, tuple) and p[0] == 'rep':
+        if isinstance(p, tuple) and p[0] in ('rep', 'bin'):
             if time.time() > p[1]:
                 send(p[2])
                 pending_push.remove(p)
@@ -158,6 +200,7 @@ while time.time() < t_end:
                 send(bytes([0x82]) + struct.pack('<II', 0xA1B2C3D4, 812))
                 pending_push.remove(p)
         elif time.time() > p:
+            send(scoped(0, NOW + 2, 'Carole', 'Nouveau message en direct 📡', 'landes'))
             queue.append(chan_msg(0, 1, NOW + 2, 'Carole: Nouveau message en direct 📡'))
             send(bytes([0x83]))
             pending_push.remove(p)

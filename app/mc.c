@@ -20,6 +20,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 
 mc_state_t mc;
 
@@ -45,6 +46,9 @@ mc_state_t mc;
 #define CMD_REBOOT               19
 #define CMD_SET_DEVICE_PIN       37
 #define CMD_SET_OTHER_PARAMS     38
+#define CMD_SET_CHANNEL          32
+#define CMD_SET_FLOOD_SCOPE_KEY  54
+#define CMD_SEND_ANON_REQ        57
 #define CMD_SET_DEFAULT_FLOOD_SCOPE 63
 #define CMD_GET_DEFAULT_FLOOD_SCOPE 64
 
@@ -73,6 +77,7 @@ mc_state_t mc;
 #define PUSH_MSG_WAITING       0x83
 #define PUSH_LOG_RX_DATA       0x88
 #define PUSH_NEW_ADVERT        0x8A
+#define PUSH_BINARY_RESPONSE   0x8C
 #define PUSH_CONTACT_DELETED   0x8F
 
 #define APP_PROTO_VER 3
@@ -111,6 +116,8 @@ static void port_open(void)
 /* ------------------------------------------------------------ messages */
 
 static int utf8_fit(const char *s, int n);
+static void unread_apply(mc_contact_t *c);
+static int unread_dirty;
 
 static mc_msg_t msgs[MC_MAX_MSGS];
 static int mhead;                 /* next slot */
@@ -170,7 +177,13 @@ static uint16_t *conv_unread(const mc_conv_t *c)
 void mc_conv_read(const mc_conv_t *c)
 {
     uint16_t *u = conv_unread(c);
-    if(u && *u) { *u = 0; mc.gen++; }
+    if(u && *u) { *u = 0; mc.gen++; unread_dirty = 1; }
+}
+
+int mc_conv_unread(const mc_conv_t *c)
+{
+    uint16_t *u = conv_unread(c);
+    return u ? *u : 0;
 }
 
 /* history file: one message per line, tab separated, appended as they come.
@@ -180,7 +193,7 @@ void mc_conv_read(const mc_conv_t *c)
  * is loaded first and nothing is written to the RAM disk under the mount
  * point. Messages wait in the radio's offline queue meanwhile. */
 #define HIST_WAIT_MS 25000
-#define HIST_MAX_BYTES (200 * 1024)
+#define HIST_MAX_BYTES (3 * 1024 * 1024)    /* then cut back to what memory holds (MC_MAX_MSGS) */
 static int hist_ready;
 #define HIST_DIR  APP_DIR "/meshcore"
 #define HIST_FILE HIST_DIR "/messages.txt"
@@ -202,17 +215,27 @@ static void hist_write(FILE *f, const mc_msg_t *m)
                 m->conv.key[0], m->conv.key[1], m->conv.key[2], m->conv.key[3], m->conv.key[4], m->conv.key[5],
                 m->out, from, text);
     else
-        fprintf(f, "%lu\tc\t%d\t%d\t%s\t%s\n", (unsigned long)m->ts, m->conv.chan, m->out, from, text);
+        fprintf(f, "%lu\tc\t%d\t%d\t%s\t%s\t%s\n", (unsigned long)m->ts, m->conv.chan, m->out, from, text,
+                m->region >= 2 && m->region != MC_REG_OTHER ? mc.regions[m->region - 2].name :
+                m->region == MC_REG_NONE ? "-" : m->region == MC_REG_OTHER ? "?" : "");
 }
 
+/* kept open and flushed once a second (mc_poll): a sync brings many messages */
+static FILE *hist_f;
+static int hist_dirty;
 static void hist_append(const mc_msg_t *m)
 {
     if(sim || !hist_ready || !hw_sd_mounted()) return;
-    FILE *f = fopen(HIST_FILE, "a");
-    if(!f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); f = fopen(HIST_FILE, "a"); }
-    if(!f) return;
-    hist_write(f, m);
-    fclose(f);
+    if(!hist_f) hist_f = fopen(HIST_FILE, "a");
+    if(!hist_f) { tt_mkdir(APP_DIR, 0755); tt_mkdir(HIST_DIR, 0755); hist_f = fopen(HIST_FILE, "a"); }
+    if(!hist_f) return;
+    hist_write(hist_f, m);
+    hist_dirty = 1;
+}
+
+static void hist_flush(void)
+{
+    if(hist_f && hist_dirty) { fflush(hist_f); hist_dirty = 0; }
 }
 
 static mc_msg_t *msg_add(const mc_conv_t *c, uint32_t ts, int out, const char *from, const char *text, int tlen)
@@ -248,6 +271,7 @@ static int utf8_fit(const char *s, int n)
     return n;
 }
 
+static int hist_read_unread(void);
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 
 static void hist_load(void)
@@ -256,10 +280,10 @@ static void hist_load(void)
     if(!f) return;
     static char line[MC_TEXT_MAX + 96];
     while(fgets(line, sizeof(line), f)) {
-        char *fld[6]; int n = 0;
+        char *fld[7]; int n = 0;
         char *p = line;
         line[strcspn(line, "\n")] = 0;
-        while(n < 6) { fld[n++] = p; p = strchr(p, '\t'); if(!p) break; *p++ = 0; }
+        while(n < 7) { fld[n++] = p; p = strchr(p, '\t'); if(!p) break; *p++ = 0; }
         if(n < 6) continue;
         mc_conv_t c; memset(&c, 0, sizeof(c));
         if(fld[1][0] == 'd') {
@@ -273,6 +297,10 @@ static void hist_load(void)
         mc_msg_t *m = msg_add(&c, strtoul(fld[0], 0, 10), atoi(fld[3]), fld[4], fld[5], -1);
         if(m->out) m->status = MC_ST_SENT;
         m->hops = MC_HOPS_UNKNOWN;                 /* not kept in the file */
+        if(n == 7 && fld[6][0]) {
+            int r = fld[6][0] == '-' ? -2 : fld[6][0] == '?' ? -3 : mc_region_add(fld[6], 0);
+            m->region = r == -2 ? MC_REG_NONE : r == -3 ? MC_REG_OTHER : r >= 0 ? 2 + r : 0;
+        }
     }
     long size = ftell(f);
     fclose(f);
@@ -319,6 +347,15 @@ static int q_has(uint8_t code)
 }
 
 static void q_cmd1(uint8_t code) { q_push(&code, 1); }
+
+/* next message of the radio's queue: ahead of the rest, a sync can be long */
+static void q_sync_next(void)
+{
+    if(q_has(CMD_SYNC_NEXT_MESSAGE)) return;
+    if(chan_iter >= 0 || qlen >= NQ) { q_cmd1(CMD_SYNC_NEXT_MESSAGE); return; }   /* the channels first */
+    qhead = (qhead + NQ - 1) % NQ; qlen++;
+    q[qhead].d[0] = CMD_SYNC_NEXT_MESSAGE; q[qhead].len = 1; q[qhead].msg_seq = ~0u;
+}
 
 static void tx_frame(const uint8_t *d, int len)
 {
@@ -374,6 +411,8 @@ static mc_contact_t *contact_upsert(const uint8_t *f, int len)    /* f = frame a
         memcpy(c->key, f, 32);
     }
     c->type = f[32]; c->flags = f[33]; c->path_len = f[34];
+    memcpy(c->out_path, f + 35, 64);
+    unread_apply(c);
     strz(c->name, f + 99, 32);
     c->last_advert = rd32(f + 131);
     c->lat = (int32_t)rd32(f + 135); c->lon = (int32_t)rd32(f + 139);
@@ -390,17 +429,303 @@ static void contact_heard(const uint8_t *key32)
     }
 }
 
+/* ------------------------------------------------------------ regions
+ * A flood sent with a region carries a transport code: the first 2 bytes of
+ * HMAC-SHA256(region key, payload type || payload). Known regions are tried
+ * on every such packet heard (PUSH_LOG_RX_DATA): that gives the region of the
+ * channel messages we receive, and counts the regions in use around us. When
+ * none matches, a list of likely names is tried now and then (discovery). */
+#define REGIONS_FILE   "/mnt/flash/tt-mesh-ui.regions"
+#define CHREGIONS_FILE "/mnt/flash/tt-mesh-ui.chregions"
+
+static void regions_save(void)
+{
+    if(sim) return;
+    int fd = tt_open(REGIONS_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd < 0) return;
+    for(int i = 0; i < mc.nregions; i++) if(mc.regions[i].src & (MC_RG_USER | MC_RG_REPEATER | MC_RG_HEARD)) {
+        tt_write(fd, mc.regions[i].name, strlen(mc.regions[i].name)); tt_write(fd, "\n", 1);
+    }
+    tt_close(fd);
+    tt_sync();
+}
+
+int mc_region_find(const char *name)
+{
+    while(name && *name == '#') name++;
+    if(!name || !*name) return -1;
+    for(int i = 0; i < mc.nregions; i++) if(!strcasecmp(mc.regions[i].name, name)) return i;
+    return -1;
+}
+
+int mc_region_add(const char *name, int src)
+{
+    while(*name == '#') name++;
+    if(!*name || *name == '*') return -1;
+    int i = mc_region_find(name);
+    if(i < 0) {
+        if(mc.nregions >= MC_MAX_REGIONS) return -1;
+        i = mc.nregions++;
+        mc_region_t *r = &mc.regions[i];
+        memset(r, 0, sizeof(*r));
+        int n = strlen(name); if(n > 30) n = utf8_fit(name, 30);
+        memcpy(r->name, name, n);
+        char tag[34];
+        snprintf(tag, sizeof(tag), "#%s", r->name);
+        uint8_t h[32];
+        mc_sha256(h, tag, strlen(tag));
+        memcpy(r->key, h, 16);
+    }
+    int was = mc.regions[i].src;
+    mc.regions[i].src |= src;
+    if((src & ~MC_RG_RADIO) && !(was & (MC_RG_USER | MC_RG_REPEATER | MC_RG_HEARD))) regions_save();
+    mc.gen++;
+    return i;
+}
+
+static void regions_load(void)
+{
+    char b[MC_MAX_REGIONS * 32];
+    if(tt_read_file(REGIONS_FILE, b, sizeof(b)) <= 0) return;
+    for(char *p = b; *p; ) {
+        char *e = strchr(p, '\n');
+        if(e) *e = 0;
+        if(*p) mc_region_add(p, 0), mc.regions[mc.nregions - 1].src |= MC_RG_USER;
+        if(!e) break;
+        p = e + 1;
+    }
+}
+
+const char *mc_msg_region(const mc_msg_t *m)
+{
+    static char b[34];
+    if(m->region >= 2 && m->region != MC_REG_OTHER && m->region - 2 < mc.nregions) {
+        snprintf(b, sizeof(b), "#%s", mc.regions[m->region - 2].name);
+        return b;
+    }
+    return m->region == MC_REG_OTHER ? "région inconnue" : "";
+}
+
+/* code of a packet for a region (MeshCore TransportKey::calcTransportCode) */
+static uint16_t region_code(const uint8_t *key, int type, const uint8_t *pl, int n)
+{
+    static uint8_t buf[260];
+    uint8_t h[32];
+    if(n > 255) n = 255;
+    buf[0] = type; memcpy(buf + 1, pl, n);
+    mc_hmac_sha256(h, key, 16, buf, n + 1);
+    uint16_t c = h[0] | h[1] << 8;
+    return c == 0 ? 1 : c == 0xFFFF ? 0xFFFE : c;
+}
+
+/* names tried on scoped packets of unknown regions */
+static const char *const region_guess[] = {
+    "fr", "france", "eu", "europe", "be", "ch", "lu", "de", "uk", "gb", "es", "it", "nl", "pt", "us", "ca", "world",
+    "idf", "paris", "bretagne", "normandie", "occitanie", "aquitaine", "nouvelle-aquitaine", "na", "paca", "sud",
+    "auvergne", "rhone-alpes", "aura", "grand-est", "alsace", "lorraine", "hauts-de-france", "hdf", "nord", "centre",
+    "bourgogne", "bfc", "pays-de-la-loire", "pdl", "corse", "landes", "gironde", "bordeaux", "toulouse", "lyon",
+    "marseille", "nice", "lille", "nantes", "rennes", "strasbourg", "montpellier", "grenoble", "brest", "pau",
+    "bayonne", "biarritz", "pays-basque", "bearn", "dax", "mont-de-marsan", "arcachon", "perigord", "dordogne",
+    "lot-et-garonne", "pyrenees", "pyrenees-atlantiques", "gers", "charente", "vendee", "limousin", "savoie", "jura",
+    "vosges", "ardennes", "picardie", "champagne", "poitou", "anjou", "touraine", "berry", "provence", "var",
+    "herault", "gard", "aude", "tarn", "aveyron", "lozere", "cantal", "correze", "creuse", "allier", "loire",
+    "finistere", "morbihan", "cotes-armor", "ille-et-vilaine", "manche", "calvados", "orne", "eure", "somme",
+    "oise", "aisne", "marne", "moselle", "meuse", "doubs", "ain", "isere", "drome", "ardeche", "vaucluse", "test",
+    "fr-sw", "fr-se", "fr-nw", "fr-ne", "sud-ouest", "sud-est", "nord-ouest", "nord-est", "ouest", "est", "local",
+};
+static uint32_t guess_at;
+
+static void guess_region(int type, const uint8_t *pl, int n, uint16_t code)
+{
+    if(tt_ms() - guess_at < 3000) return;           /* ~100 HMAC: not on every packet */
+    guess_at = tt_ms();
+    char tag[34];
+    for(unsigned g = 0; g < sizeof(region_guess) / sizeof(region_guess[0]); g++) {
+        if(mc_region_find(region_guess[g]) >= 0) continue;
+        snprintf(tag, sizeof(tag), "#%s", region_guess[g]);
+        uint8_t h[32];
+        mc_sha256(h, tag, strlen(tag));
+        if(region_code(h, type, pl, n) != code) continue;
+        int i = mc_region_add(region_guess[g], MC_RG_HEARD);
+        if(i >= 0) mc.regions[i].heard++;
+        return;
+    }
+}
+
+/* the region of the channel messages heard lately, for on_msg() */
+static struct { uint8_t chan; uint32_t ts; uint8_t region; } rx_reg[32];
+static int rx_reg_n;
+
+static void rx_region(const uint8_t *raw, int n)
+{
+    int route = raw[0] & 3, type = raw[0] >> 2 & 15, i = 1;
+    uint16_t code = 0;
+    if(route == 2 || route == 3) return;                /* direct: no region */
+    if(route == 0) { if(n < 6) return; code = raw[1] | raw[2] << 8; i += 4; }
+    if(i >= n) return;
+    uint8_t pl = raw[i++];
+    if((pl >> 6) == 3) return;
+    i += (pl & 63) * ((pl >> 6) + 1);
+    if(i >= n) return;
+    const uint8_t *p = raw + i;
+    int pn = n - i;
+    int reg = MC_REG_NONE;
+    if(route == 0 && code) {
+        reg = MC_REG_OTHER;
+        for(int k = 0; k < mc.nregions; k++) if(region_code(mc.regions[k].key, type, p, pn) == code) {
+            reg = 2 + k; mc.regions[k].heard++;
+            break;
+        }
+        if(reg == MC_REG_OTHER) {
+            guess_region(type, p, pn, code);
+            for(int k = 0; k < mc.nregions; k++) if(region_code(mc.regions[k].key, type, p, pn) == code) { reg = 2 + k; break; }
+        }
+    }
+    if(type != 5 || pn < 3 + 16) return;                /* channel text: remember which message it was */
+    for(int c = 0; c < MC_MAX_CHANNELS; c++) {
+        mc_channel_t *ch = &mc.channels[c];
+        if(!ch->used || ch->hash != p[0]) continue;
+        uint8_t pt[16];
+        mc_aes128_decrypt(ch->secret, pt, p + 3);
+        if(pt[4] != 0 && pt[4] != 1) continue;           /* plain text (or signed) */
+        int k = rx_reg_n++ % 32;
+        rx_reg[k].chan = c; rx_reg[k].ts = rd32(pt); rx_reg[k].region = reg;
+        break;
+    }
+}
+
+static uint8_t msg_region_of(int chan, uint32_t ts)
+{
+    for(int k = 0; k < 32; k++) if(rx_reg[k].ts == ts && rx_reg[k].chan == chan && ts) return rx_reg[k].region;
+    return MC_REG_UNKNOWN;
+}
+
+/* per-channel region (the firmware has one scope for all floods: we set it
+ * around each channel send). Kept by channel name in the flash. */
+static struct { char chan[33]; char region[31]; } chreg[MC_MAX_CHANNELS];
+static int nchreg;
+
+static void chreg_load(void)
+{
+    char b[MC_MAX_CHANNELS * 70];
+    nchreg = 0;
+    if(tt_read_file(CHREGIONS_FILE, b, sizeof(b)) <= 0) return;
+    for(char *p = b; *p && nchreg < MC_MAX_CHANNELS; ) {
+        char *e = strchr(p, '\n'), *t;
+        if(e) *e = 0;
+        if((t = strchr(p, '\t'))) {
+            *t = 0;
+            snprintf(chreg[nchreg].chan, 33, "%s", p);
+            snprintf(chreg[nchreg].region, 31, "%s", t + 1);
+            if(t[1] != '-') mc_region_add(t + 1, MC_RG_USER);
+            nchreg++;
+        }
+        if(!e) break;
+        p = e + 1;
+    }
+}
+
+const char *mc_chan_region(int chan)
+{
+    if(chan < 0 || chan >= MC_MAX_CHANNELS || !mc.channels[chan].used) return "";
+    for(int i = 0; i < nchreg; i++) if(!strcmp(chreg[i].chan, mc.channels[chan].name)) return chreg[i].region;
+    return "";
+}
+
+void mc_set_chan_region(int chan, const char *r)
+{
+    if(chan < 0 || chan >= MC_MAX_CHANNELS || !mc.channels[chan].used) return;
+    while(*r == '#') r++;
+    int i;
+    for(i = 0; i < nchreg; i++) if(!strcmp(chreg[i].chan, mc.channels[chan].name)) break;
+    if(i == nchreg) {
+        if(!*r || nchreg == MC_MAX_CHANNELS) return;
+        snprintf(chreg[nchreg++].chan, 33, "%s", mc.channels[chan].name);
+    }
+    if(*r) snprintf(chreg[i].region, 31, "%s", r);
+    else { chreg[i] = chreg[--nchreg]; }
+    if(*r && *r != '-') mc_region_add(r, MC_RG_USER);
+    mc.gen++;
+    if(sim) return;
+    int fd = tt_open(CHREGIONS_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd < 0) return;
+    for(int k = 0; k < nchreg; k++) {
+        tt_write(fd, chreg[k].chan, strlen(chreg[k].chan)); tt_write(fd, "\t", 1);
+        tt_write(fd, chreg[k].region, strlen(chreg[k].region)); tt_write(fd, "\n", 1);
+    }
+    tt_close(fd);
+    tt_sync();
+}
+
+/* ------------------------------------------------------------ unread counters
+ * kept on the card (meshcore/unread.txt) so a reboot does not lose them; the
+ * contacts arrive from the radio later: their counters wait in unread_dm[]. */
+#define UNREAD_FILE HIST_DIR "/unread.txt"
+static struct { uint8_t key[6]; uint16_t n; } unread_dm[64];
+static int n_unread_dm;
+
+static void unread_apply(mc_contact_t *c)
+{
+    for(int i = 0; i < n_unread_dm; i++) if(!memcmp(unread_dm[i].key, c->key, 6)) {
+        if(!c->unread) c->unread = unread_dm[i].n;
+        unread_dm[i] = unread_dm[--n_unread_dm];
+        return;
+    }
+}
+
+static void unread_save(void)
+{
+    if(sim || !hist_ready || !hw_sd_mounted()) return;
+    FILE *f = fopen(UNREAD_FILE, "w");
+    if(!f) return;
+    for(int i = 0; i < MC_MAX_CHANNELS; i++) if(mc.channels[i].used && mc.channels[i].unread)
+        fprintf(f, "c\t%d\t%d\n", i, mc.channels[i].unread);
+    for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].unread) {
+        const uint8_t *k = mc.contacts[i].key;
+        fprintf(f, "d\t%02x%02x%02x%02x%02x%02x\t%d\n", k[0], k[1], k[2], k[3], k[4], k[5], mc.contacts[i].unread);
+    }
+    for(int i = 0; i < n_unread_dm; i++) {         /* contacts not back from the radio yet */
+        const uint8_t *k = unread_dm[i].key;
+        fprintf(f, "d\t%02x%02x%02x%02x%02x%02x\t%d\n", k[0], k[1], k[2], k[3], k[4], k[5], unread_dm[i].n);
+    }
+    fclose(f);
+}
+
+static int hist_read_unread(void)
+{
+    char b[4096];
+    if(tt_read_file(UNREAD_FILE, b, sizeof(b)) <= 0) return 0;
+    for(char *p = b; *p; ) {
+        char *e = strchr(p, '\n');
+        if(e) *e = 0;
+        if(p[0] == 'c' && p[1] == '\t') {
+            int c = atoi(p + 2); char *t = strchr(p + 2, '\t');
+            if(t && c >= 0 && c < MC_MAX_CHANNELS) mc.channels[c].unread = atoi(t + 1);
+        } else if(p[0] == 'd' && p[1] == '\t' && strlen(p) > 15 && n_unread_dm < 64) {
+            int ok = 1;
+            for(int i = 0; i < 6; i++) {
+                int h = hexval(p[2 + 2 * i]), l = hexval(p[3 + 2 * i]);
+                if(h < 0 || l < 0) ok = 0; else unread_dm[n_unread_dm].key[i] = h << 4 | l;
+            }
+            if(ok) unread_dm[n_unread_dm++].n = atoi(p + 15);
+        }
+        if(!e) break;
+        p = e + 1;
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------ repeats heard
  * The radio pushes every packet it hears (PUSH_LOG_RX_DATA). A repeater sending
  * one of our channel messages again is a group text (payload type 5) whose first
  * AES block, with the channel's secret, starts with our message's timestamp. */
-static uint8_t ch_secret[MC_MAX_CHANNELS][16];
 
 static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
 {
     if(n < 3) return;
     uint8_t hdr = raw[0];
     int route = hdr & 3, type = hdr >> 2 & 15, i = 1;
+    rx_region(raw, n);
     if(type != 5 || route == 2 || route == 3) return;   /* group text, flood only */
     if(route == 0) i += 4;                              /* transport codes (region) */
     if(i >= n) return;
@@ -418,7 +743,7 @@ static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
         if(!m->out || m->conv.is_dm || m->status == MC_ST_FAILED) continue;
         if(m->ts + 600 < now) break;                    /* only the last 10 minutes */
         if(m->conv.chan != done_chan) {
-            mc_aes128_decrypt(ch_secret[m->conv.chan], pt, ct);
+            mc_aes128_decrypt(mc.channels[m->conv.chan].secret, pt, ct);
             done_chan = m->conv.chan;
         }
         if(rd32(pt) != m->ts || pt[4] != 0) continue;
@@ -430,6 +755,10 @@ static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
     }
 }
 
+static int sync_notable;
+static uint32_t disc_tag, disc_deadline;
+static void disc_answer(const uint8_t *d, int n);
+static void scope_push(const char *r);
 static uint32_t pos_at;
 static void on_connected(void)
 {
@@ -485,15 +814,19 @@ static void on_msg(const uint8_t *f, int len, int v3, int dm)
     }
     mc_msg_t *m = msg_add(&c, ts ? ts : now_utc(), 0, from, text, tlen);
     m->snr4 = snr4; m->hops = hops;
+    if(!dm) m->region = msg_region_of(c.chan, ts);
     if(!dm && mc.name[0]) {                   /* replies from the apps start with @[name] */
         char tag[40];
         snprintf(tag, sizeof(tag), "@[%s]", mc.name);
         m->mention = strstr(m->text, tag) != 0;
     }
     uint16_t *u = conv_unread(&c);
-    if(u) (*u)++;
+    if(u) { (*u)++; unread_dirty = 1; }
     hist_append(m);
-    if(!sim) mesh_notify(m);
+    /* the radio's queue: the first message is notified, the rest in one go at the end */
+    if(!mc.syncing) { mc.syncing = 1; mc.sync_n = 0; sync_notable = 0; mc.sync_since = tt_ms(); }
+    if(++mc.sync_n == 1) { if(!sim) mesh_notify(m); }
+    else if(m->conv.is_dm || m->mention) sync_notable++;
 }
 
 static void on_frame(const uint8_t *f, int len)
@@ -549,7 +882,11 @@ static void on_frame(const uint8_t *f, int len)
             mc_channel_t *ch = &mc.channels[f[1]];
             strz(ch->name, f + 2, 32);
             ch->used = ch->name[0] != 0;
-            if(len >= 50) memcpy(ch_secret[f[1]], f + 34, 16);
+            if(len >= 50) {
+                memcpy(ch->secret, f + 34, 16);
+                uint8_t h[32]; mc_sha256(h, ch->secret, 16); ch->hash = h[0];
+            }
+            if(!ch->used) ch->unread = 0;
             mc.gen++;
         }
         if(cmd == CMD_GET_CHANNEL && chan_iter >= 0) {
@@ -557,10 +894,10 @@ static void on_frame(const uint8_t *f, int len)
             else chan_iter = -1;
         }
         break;
-    case RESP_CONTACT_MSG:    on_msg(f, len, 0, 1); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
-    case RESP_CONTACT_MSG_V3: on_msg(f, len, 1, 1); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
-    case RESP_CHANNEL_MSG:    on_msg(f, len, 0, 0); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
-    case RESP_CHANNEL_MSG_V3: on_msg(f, len, 1, 0); q_cmd1(CMD_SYNC_NEXT_MESSAGE); break;
+    case RESP_CONTACT_MSG:    on_msg(f, len, 0, 1); q_sync_next(); break;
+    case RESP_CONTACT_MSG_V3: on_msg(f, len, 1, 1); q_sync_next(); break;
+    case RESP_CHANNEL_MSG:    on_msg(f, len, 0, 0); q_sync_next(); break;
+    case RESP_CHANNEL_MSG_V3: on_msg(f, len, 1, 0); q_sync_next(); break;
     case RESP_CURR_TIME:
         if(len >= 5) {
             uint32_t t = rd32(f + 1);
@@ -577,6 +914,13 @@ static void on_frame(const uint8_t *f, int len)
         if(len >= 3) { mc.batt_mv = f[1] | f[2] << 8; mc.gen++; }
         break;
     case RESP_SENT:
+        if(cmd == CMD_SEND_ANON_REQ && len >= 10 && mc.disc_active) {
+            uint32_t est = rd32(f + 6);
+            disc_tag = rd32(f + 2);
+            if(est < 3000) est = 3000;
+            if(est > 20000) est = 20000;
+            disc_deadline = tt_ms() + est + est / 2;
+        }
         if(cmd == CMD_SEND_TXT_MSG && len >= 10) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
             if(m) {
@@ -596,8 +940,18 @@ static void on_frame(const uint8_t *f, int len)
         } else if(cmd == CMD_SET_RADIO_TX_POWER) { mc.tx_power = cur.d[1]; mc.gen++; }
         else if(cmd == CMD_SET_DEVICE_PIN) { mc.ble_pin = rd32(cur.d + 1); mc.gen++; }
         else if(cmd == CMD_SET_OTHER_PARAMS) { mc.loc_policy = cur.d[3]; mc.gen++; }
+        else if(cmd == CMD_SET_CHANNEL && cur.d[1] < MC_MAX_CHANNELS) {
+            mc_channel_t *ch = &mc.channels[cur.d[1]];
+            strz(ch->name, cur.d + 2, 32);
+            ch->used = ch->name[0] != 0;
+            memcpy(ch->secret, cur.d + 34, 16);
+            uint8_t h[32]; mc_sha256(h, ch->secret, 16); ch->hash = h[0];
+            if(!ch->used) ch->unread = 0;
+            mc.gen++;
+        }
         else if(cmd == CMD_SET_DEFAULT_FLOOD_SCOPE) {
             if(cur.len >= 48) strz(mc.region, cur.d + 1, 31); else mc.region[0] = 0;
+            if(mc.region[0]) mc_region_add(mc.region, MC_RG_RADIO);
             mc.region_ok = 1; mc.gen++;
         }
         else if(cmd == CMD_RESET_PATH) {
@@ -616,6 +970,7 @@ static void on_frame(const uint8_t *f, int len)
         }
         break;
     case RESP_ERR:
+        if(cmd == CMD_SEND_ANON_REQ && mc.disc_active) disc_deadline = tt_ms();
         if(cmd == CMD_SEND_CHANNEL_TXT_MSG || cmd == CMD_SEND_TXT_MSG) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
             if(m) { m->status = MC_ST_FAILED; mc.gen++; }
@@ -624,10 +979,20 @@ static void on_frame(const uint8_t *f, int len)
         break;
     case RESP_DEFAULT_FLOOD_SCOPE:
         if(len >= 32) strz(mc.region, f + 1, 31); else mc.region[0] = 0;
+        if(mc.region[0]) mc_region_add(mc.region, MC_RG_RADIO);
         mc.region_ok = 1; mc.gen++;
         break;
     case PUSH_LOG_RX_DATA:
         if(len > 3) on_rx_log(f + 3, len - 3, (int8_t)f[1]);
+        break;
+    case RESP_NO_MORE_MESSAGES:
+        if(mc.syncing) {
+            if(mc.sync_n > 1 && !sim) mesh_sync_done(mc.sync_n - 1, sync_notable);
+            mc.syncing = 0; mc.gen++;
+        }
+        break;
+    case PUSH_BINARY_RESPONSE:
+        if(len >= 10 && mc.disc_active && rd32(f + 2) == disc_tag) disc_answer(f + 6, len - 6);
         break;
     case PUSH_MSG_WAITING:
         if(!q_has(CMD_SYNC_NEXT_MESSAGE)) q_cmd1(CMD_SYNC_NEXT_MESSAGE);
@@ -748,12 +1113,119 @@ int mc_send_text(const mc_conv_t *c, const char *text)
     mc_msg_t *m = msg_add(c, ts, 1, mc.name[0] ? mc.name : "moi", text, tlen);
     m->status = MC_ST_SENDING;
     if(!mc.connected) { m->status = MC_ST_FAILED; return -1; }
+    const char *cr = c->is_dm ? "" : mc_chan_region(c->chan);
+    if(*cr) scope_push(cr);                        /* this channel's region, then back to the default */
     cmd_t *cm = c->is_dm ? dm_push(m) : q_push(b, n);
+    if(*cr) scope_push("");
     if(!cm) { m->status = MC_ST_FAILED; return -1; }
     cm->msg_seq = mseq - 1;
     hist_append(m);
     if(sim) m->status = MC_ST_SENT;
     return 0;
+}
+
+/* flood scope for the next sends: "" = radio's default, "-" = no region, else a name */
+static void scope_push(const char *r)
+{
+    uint8_t b[18];
+    b[0] = CMD_SET_FLOOD_SCOPE_KEY; b[1] = 0;
+    if(!*r) { q_push(b, 2); return; }
+    if(*r == '-') { b[1] = 1; q_push(b, 2); return; }
+    int i = mc_region_add(r, MC_RG_USER);
+    if(i < 0) return;
+    memcpy(b + 2, mc.regions[i].key, 16);
+    q_push(b, 18);
+}
+
+/* ------------------------------------------------------------ channels */
+int mc_join_channel(const char *name)
+{
+    int idx = -1;
+    if(!name || name[0] != '#' || strlen(name) < 2 || strlen(name) > 31) return -1;
+    for(int i = 0; i < MC_MAX_CHANNELS; i++) {
+        if(mc.channels[i].used && !strcasecmp(mc.channels[i].name, name)) return i;
+        if(!mc.channels[i].used && idx < 0) idx = i;
+    }
+    if(idx < 0) return -1;
+    uint8_t b[50], h[32];
+    memset(b, 0, sizeof(b));
+    b[0] = CMD_SET_CHANNEL; b[1] = idx;
+    memcpy(b + 2, name, strlen(name));
+    mc_sha256(h, name, strlen(name));               /* hashtag channels: key = SHA-256("#name")[0..15] */
+    memcpy(b + 34, h, 16);
+    q_push(b, 50);
+    return idx;
+}
+
+void mc_leave_channel(int chan)
+{
+    if(chan < 0 || chan >= MC_MAX_CHANNELS) return;
+    uint8_t b[50];
+    memset(b, 0, sizeof(b));
+    b[0] = CMD_SET_CHANNEL; b[1] = chan;
+    q_push(b, 50);
+}
+
+/* ------------------------------------------------------------ region discovery
+ * Repeaters answer an anonymous "regions" request (ANON_REQ_TYPE_REGIONS)
+ * sent along a direct path: we ask those whose path we know, one at a time. */
+static uint8_t disc_keys[64][32];
+static int disc_n, disc_i;
+
+
+static void disc_next(void)
+{
+    while(disc_i < disc_n) {
+        const uint8_t *key = disc_keys[disc_i++];
+        mc_contact_t *ct = 0;
+        for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, key, 32)) ct = &mc.contacts[i];
+        if(!ct || ct->path_len == 0xFF) { mc.disc_done++; continue; }
+        uint8_t b[1 + 32 + 2 + 64];
+        int hops = ct->path_len & 63, hsz = (ct->path_len >> 6) + 1, n = 0;
+        b[n++] = CMD_SEND_ANON_REQ;
+        memcpy(b + n, key, 32); n += 32;
+        b[n++] = 0x01;                               /* ANON_REQ_TYPE_REGIONS */
+        b[n++] = ct->path_len;                       /* reply path: ours, reversed */
+        for(int h = hops - 1; h >= 0; h--) { memcpy(b + n, ct->out_path + h * hsz, hsz); n += hsz; }
+        q_push(b, n);
+        disc_tag = 0;
+        disc_deadline = tt_ms() + 15000;
+        return;
+    }
+    mc.disc_active = 0;
+    mc.gen++;
+}
+
+static void disc_answer(const uint8_t *d, int n)     /* d: their clock (4), then "name,name," */
+{
+    char names[200];
+    if(n < 4) return;
+    n -= 4; if(n > (int)sizeof(names) - 1) n = sizeof(names) - 1;
+    memcpy(names, d + 4, n); names[n] = 0;
+    for(char *p = names; *p; ) {
+        char *e = strchr(p, ',');
+        if(e) *e = 0;
+        int i = mc_region_add(p, MC_RG_REPEATER);
+        if(i >= 0) mc.regions[i].nrep++;
+        if(!e) break;
+        p = e + 1;
+    }
+    mc.disc_answers++;
+    mc.disc_done++;
+    mc.gen++;
+    disc_next();
+}
+
+void mc_discover_regions(void)
+{
+    if(!mc.connected || mc.disc_active) return;
+    disc_n = 0; disc_i = 0;
+    for(int i = 0; i < mc.ncontacts && disc_n < 64; i++)
+        if(mc.contacts[i].type == MC_T_REPEATER) memcpy(disc_keys[disc_n++], mc.contacts[i].key, 32);
+    for(int i = 0; i < mc.nregions; i++) mc.regions[i].nrep = 0;
+    mc.disc_active = 1; mc.disc_done = 0; mc.disc_total = disc_n; mc.disc_answers = 0;
+    mc.gen++;
+    disc_next();
 }
 
 void mc_set_name(const char *name)
@@ -830,6 +1302,8 @@ void mc_init(void)
     mc.batt_mv = -1;
     chan_iter = -1;
     hist_ready = 0;
+    regions_load();
+    chreg_load();
     snprintf(mc.status, sizeof(mc.status), "attente de la mémoire…");
 }
 
@@ -845,7 +1319,7 @@ void mc_poll(void)
         int sd = hw_sd_mounted();
         if(!sd && now - t0 < HIST_WAIT_MS) return;
         hist_ready = 1;
-        if(sd) hist_load();
+        if(sd) { hist_load(); hist_read_unread(); }
         mc.gen++;
         port_open();
         open_retry = now;
@@ -860,6 +1334,13 @@ void mc_poll(void)
         long n = tt_read(fd, b, sizeof(b));
         if(n <= 0) break;
         rx_bytes(b, n);
+    }
+    if(mc.syncing && (int32_t)(now - last_rx) > 10000) { mc.syncing = 0; mc.gen++; }   /* the end of the sync was lost */
+    if(mc.disc_active && !busy && (int32_t)(now - disc_deadline) > 0) { mc.disc_done++; mc.gen++; disc_next(); }
+    {
+        static uint32_t last_flush, last_unread;
+        if(now - last_flush > 1000) { last_flush = now; hist_flush(); }
+        if(unread_dirty && now - last_unread > 5000) { last_unread = now; unread_dirty = 0; unread_save(); }
     }
     if(busy && now - busy_since > 3000) {          /* no answer */
         busy = 0;
@@ -987,4 +1468,29 @@ void mc_sim(void)
     mc.batt_mv = 4012;
     sim_cmsg(0, t - 30, 1, "Alice: Super, ça marche aussi en UART !");
     mc.channels[0].unread = 0;
+    /* regions: the radio's, announced by repeaters, heard */
+    int r;
+    r = mc_region_add("landes", MC_RG_RADIO | MC_RG_REPEATER); mc.regions[r].nrep = 3; mc.regions[r].heard = 12;
+    r = mc_region_add("fr", MC_RG_REPEATER); mc.regions[r].nrep = 5; mc.regions[r].heard = 41;
+    r = mc_region_add("bearn", MC_RG_HEARD); mc.regions[r].heard = 2;
+    mc.disc_total = 2; mc.disc_done = 2; mc.disc_answers = 2;
+    mc_set_chan_region(1, "landes");
+    for(int i = 0; i < mc.nmsgs; i++) {
+        mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - mc.nmsgs + i) % MC_MAX_MSGS];
+        if(!m->out && !m->conv.is_dm) m->region = m->conv.chan == 1 ? 2 : m->hops == 0x42 ? MC_REG_OTHER : 3;
+    }
+    /* a long conversation, partly unread */
+    static const char *const who[] = { "Alice", "Bob 📡", "Carole", "David" };
+    static const char *const say[] = { "Quelqu'un capte le relais de Dax ?", "Oui, 2 sauts, SNR correct 👍",
+        "Test de portée depuis la plage 🌊", "Reçu, merci !", "Je monte un répéteur solaire ce week-end ☀",
+        "Quelle antenne ?", "Une 868 MHz 5 dBi, sur le toit", "Bien reçu depuis Mont-de-Marsan" };
+    for(int i = 0; i < 90; i++) {
+        char b[160];
+        snprintf(b, sizeof(b), "%s: %s (%d)", who[i % 4], say[i % 8], i + 1);
+        sim_cmsg(2, t - 200000 + i * 2100, i % 3, b);
+        mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - 1) % MC_MAX_MSGS];
+        m->region = i % 5 == 0 ? MC_REG_OTHER : 3;
+    }
+    mc.channels[2].unread = 25;
+    mc.syncing = 0;
 }

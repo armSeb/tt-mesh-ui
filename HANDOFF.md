@@ -176,6 +176,33 @@ Décision : pas d'assembleur pour l'instant.
   les séquences par U+F0000 + index ; à utiliser (emoji_label_set_text) pour tout texte venant du
   réseau. Les emojis simples et les drapeaux s'affichent aussi sans conversion (zone de saisie, touches).
   Touche 💬 au clavier : messages rapides de la montre. tt_emoji_color.c (Noto) supprimé.
+- 0.9.3 (demandes de Seb du 17/12) :
+  - Régions par canal : le firmware n'a qu'une portée de flood ; avant chaque envoi dans un canal qui a la
+    sienne, CMD_SET_FLOOD_SCOPE_KEY (54, clé 16 octets ; [54,0] = retour au défaut, [54,1] = sans région),
+    puis retour au défaut. Choix enregistrés par nom de canal dans `/mnt/flash/tt-mesh-ui.chregions`
+    (« canal\trégion », « - » = aucune). Bandeau en haut d'un canal (région) → page du canal : comme la
+    radio / aucune / régions connues / nouvelle / découvrir / quitter le canal.
+  - Région d'un message reçu : PUSH_LOG_RX_DATA, flood « transport » (route 0) : code = 2 premiers octets
+    de HMAC-SHA256(clé, type || payload) (0→1, FFFF→FFFE, `mc_hmac_sha256`), essayé avec chaque région
+    connue ; sinon un dictionnaire de ~130 noms (pays, régions, départements, villes) toutes les 3 s au plus.
+    Le GRP_TXT déchiffré donne (canal, horodatage) pour retrouver le message (rx_reg[32]). « · #landes » ou
+    « · région inconnue » dans la bulle ; 7e champ de l'historique (« - » aucune, « ? » inconnue).
+  - Découverte : SEND_ANON_REQ (57) type 0x01 (régions) aux répéteurs au chemin connu, chemin de retour =
+    le nôtre inversé ; réponse PUSH_BINARY_RESPONSE 0x8C [tag4][horloge4]["nom,nom,"]. Régions dans
+    `mc.regions` (MC_RG_USER/RADIO/REPEATER/HEARD, nb de relais, nb de paquets entendus),
+    `/mnt/flash/tt-mesh-ui.regions`.
+  - Rejoindre un canal #mot-clé (clé = SHA-256("#nom")[0..15], CMD_SET_CHANNEL 32) ; quitter (nom vide).
+  - Historique : 6000 messages en mémoire (fichier ramené à 6000 au-delà de 3 Mo, écrit par tampon vidé
+    chaque seconde). Discussion : 40 derniers messages (tous les non-lus au moins, ligne « N nouveaux
+    messages », ouverture dessus), les plus anciens par 30 en arrivant en haut (position gardée), bouton
+    ↓ N quand on lit plus haut. LVGL sur le tas C (LV_STDLIB_CLIB) : plus de limite de 768 Ko.
+  - Non-lus gardés au redémarrage (`tt-mesh-ui/meshcore/unread.txt`).
+  - Synchro : SYNC_NEXT_MESSAGE passe devant la file (après les canaux), pastille « Synchronisation des
+    messages… N » et ⟳ N dans la barre d'état, liste reconstruite au plus toutes les 1,5 s pendant la
+    synchro, un seul bandeau à la fin (« N messages reçus, dont k pour vous »).
+  - Clavier emoji : le premier emoji d'une page (👍, 😀…) était pris pour la touche de catégorie (même
+    texte) : les catégories sont reconnues par position (id 32-37).
+  - Vues du simulateur 29-37 ; `tools/fake_radio.py --many N` (synchro lente), régions, découverte, canaux.
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
