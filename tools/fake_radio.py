@@ -32,7 +32,8 @@ def contact(code, k0, typ, path, name, adv, lat=0, lon=0):
 
 
 CONTACTS = [(0x30, 1, 1, 'Alice', NOW - 300), (0x10, 2, 0, 'Relais Mont-de-Marsan', NOW - 600, 43890000, -500000),
-            (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000)]
+            (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000),
+            (0x60, 2, 0xFF, 'Relais Dax', NOW - 200)]       # no path: found by a path discovery
 CHANNELS = {0: 'Public', 1: '#landes'}
 SECRET = {0: bytes(range(16)), 1: bytes(range(16, 32))}
 region = ''
@@ -127,11 +128,20 @@ def handle(f):
     elif c == 54:                                 # SET_FLOOD_SCOPE_KEY
         log('scope', f[1:].hex())
         send(bytes([0]))
+    elif c == 52:                                 # SEND_PATH_DISCOVERY_REQ
+        log('path discovery to', f[2:8].hex())
+        send(bytes([6, 1, 0x55, 0x66, 0x77, 0x88]) + struct.pack('<I', 4000))
+        pending_push.append(('bin', time.time() + 1.5,     # found 2 hops away, 2-byte hashes
+                             bytes([0x8D, 0]) + f[2:8] + bytes([0x42, 0xA1, 0xA2, 0xB1, 0xB2, 0x42, 0xB1, 0xB2, 0xA1, 0xA2])))
+    elif c == 9:                                  # ADD_UPDATE_CONTACT
+        log('contact update', f[1:7].hex(), 'path_len', hex(f[35]), 'path', f[36:40].hex(), 'name', f[100:132].split(b'\0')[0])
+        send(bytes([0]))
     elif c == 57:                                 # SEND_ANON_REQ: regions of a repeater
         log('anon req to', f[1:7].hex(), 'data', f[33:].hex())
         send(bytes([6, 0, 0x11, 0x22, 0x33, 0x44]) + struct.pack('<I', 1500))
         pending_push.append(('bin', time.time() + 0.7,
-                             bytes([0x8C, 0, 0x11, 0x22, 0x33, 0x44]) + struct.pack('<I', NOW) + b'landes,fr,pays-basque,'))
+                             bytes([0x8C, 0, 0x11, 0x22, 0x33, 0x44]) + struct.pack('<I', NOW)
+                             + (b'landes,fr,pays-basque,' if f[1] == 0x10 else b'landes,gironde,')))
     elif c == 20:                                 # GET_BATT_AND_STORAGE
         send(bytes([12]) + struct.pack('<HII', 3987, 100, 1000))
     elif c == 3:                                  # SEND_CHANNEL_TXT_MSG

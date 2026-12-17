@@ -96,16 +96,16 @@ static void toast(const char *txt)
 {
     lv_obj_t *t = ui_label(lv_layer_top(), &tt_font_14, COL_TEXT, "");
     emoji_label_set_text(t, txt);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);    /* LONG_DOT with a content width showed only "..." */
     lv_obj_set_style_max_width(t, SCR_W - 30, 0);
-    lv_obj_set_style_max_height(t, 34, 0);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_color(t, COL_PANEL2, 0);
     lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(t, 16, 0);
     lv_obj_set_style_pad_hor(t, 14, 0);
     lv_obj_set_style_pad_ver(t, 7, 0);
     lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -14);
-    lv_obj_delete_delayed(t, 2500);
+    lv_obj_delete_delayed(t, 3000);
 }
 
 static lv_obj_t *circle(lv_obj_t *p, int d, uint32_t col)
@@ -1314,23 +1314,17 @@ static void rp_new(lv_event_t *e)
               "Il doit être celui configuré sur les répéteurs.", rp_new_done);
 }
 
-static int repeaters_with_path(void)
-{
-    int n = 0;
-    for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].type == MC_T_REPEATER && mc.contacts[i].path_len != MC_PATH_NONE) n++;
-    return n;
-}
-
 static void rp_discover(lv_event_t *e)
 {
     (void)e;
     if(!mc.connected) { toast("Radio non connectée"); return; }
     if(mc.disc_active) { toast("Découverte déjà en cours…"); return; }
-    int n = repeaters_with_path();
-    if(!n) { toast("Aucun relais au chemin connu : attendez leurs annonces"); return; }
+    int n = 0;
+    for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].type == MC_T_REPEATER) n++;
+    if(!n) { toast("Aucun relais connu : attendez leurs annonces"); return; }
     mc_discover_regions();
-    char b[64];
-    snprintf(b, sizeof(b), ICON_COMPASS "  Interrogation de %d relais…", n);
+    char b[96];
+    snprintf(b, sizeof(b), ICON_COMPASS "  Interrogation de %d relais (chemin cherché si inconnu)…", mc.disc_total);
     toast(b);
 }
 
@@ -1391,13 +1385,31 @@ static void rp_build(void)
     } else
         ui_list_note(rp_list, "Avec une région, vos messages en flood (canaux, annonces, privés sans chemin) ne sont "
                               "répétés que par les répéteurs de cette région. Réglage enregistré dans la radio. "
-                              "« Découvrir » demande leurs régions aux relais dont le chemin est connu.");
+                              "« Découvrir » demande leurs régions aux relais (les plus récents, chemin cherché d'abord "
+                              "s'il est inconnu) ; la liste est gardée dans la mémoire du TomTom.");
     lv_obj_update_layout(rp_list);
     lv_obj_scroll_to_y(rp_list, y, LV_ANIM_OFF);
 }
 
+/* end of a discovery: what it found */
+static void disc_watch(void)
+{
+    static int was;
+    if(mc.disc_active) { was = 1; return; }
+    if(!was) return;
+    was = 0;
+    int nr = 0;
+    for(int i = 0; i < mc.nregions; i++) if(mc.regions[i].nrep) nr++;
+    char b[96];
+    if(mc.disc_answers) snprintf(b, sizeof(b), ICON_COMPASS "  %d relais sur %d ont répondu : %d région%s",
+                                 mc.disc_answers, mc.disc_total, nr, nr > 1 ? "s" : "");
+    else snprintf(b, sizeof(b), ICON_COMPASS "  Aucun des %d relais n'a répondu", mc.disc_total);
+    toast(b);
+}
+
 static void rp_tick(void)
 {
+    disc_watch();
     if(rp_list && rp_gen != mc.gen && tt_ms() - rp_at > 700 && !lv_obj_is_scrolling(rp_list) && !rp_leave_armed) rp_build();
 }
 static void rp_deleted(lv_event_t *e) { (void)e; rp_list = 0; }
@@ -1788,6 +1800,7 @@ static void mesh_build(lv_obj_t *page)
 
 static void mesh_tick(void)
 {
+    disc_watch();
     head_update();
     sync_update();
     if(m_tab == TAB_RADIO) {                       /* live values; rebuilt only when the radio comes or goes */

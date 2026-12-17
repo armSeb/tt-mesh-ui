@@ -49,6 +49,8 @@ mc_state_t mc;
 #define CMD_SET_CHANNEL          32
 #define CMD_SET_FLOOD_SCOPE_KEY  54
 #define CMD_SEND_ANON_REQ        57
+#define CMD_ADD_UPDATE_CONTACT    9
+#define CMD_SEND_PATH_DISCOVERY  52
 #define CMD_SET_DEFAULT_FLOOD_SCOPE 63
 #define CMD_GET_DEFAULT_FLOOD_SCOPE 64
 
@@ -77,6 +79,7 @@ mc_state_t mc;
 #define PUSH_MSG_WAITING       0x83
 #define PUSH_LOG_RX_DATA       0x88
 #define PUSH_NEW_ADVERT        0x8A
+#define PUSH_PATH_DISCOVERY    0x8D
 #define PUSH_BINARY_RESPONSE   0x8C
 #define PUSH_CONTACT_DELETED   0x8F
 
@@ -443,8 +446,12 @@ static void regions_save(void)
     if(sim) return;
     int fd = tt_open(REGIONS_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
     if(fd < 0) return;
-    for(int i = 0; i < mc.nregions; i++) if(mc.regions[i].src & (MC_RG_USER | MC_RG_REPEATER | MC_RG_HEARD)) {
-        tt_write(fd, mc.regions[i].name, strlen(mc.regions[i].name)); tt_write(fd, "\n", 1);
+    char b[64];
+    for(int i = 0; i < mc.nregions; i++) {           /* name, where it comes from, repeaters, packets heard */
+        const mc_region_t *r = &mc.regions[i];
+        if(!(r->src & (MC_RG_USER | MC_RG_REPEATER | MC_RG_HEARD))) continue;
+        int n = snprintf(b, sizeof(b), "%s\t%d\t%d\t%lu\n", r->name, r->src & ~MC_RG_RADIO, r->nrep, (unsigned long)r->heard);
+        tt_write(fd, b, n);
     }
     tt_close(fd);
     tt_sync();
@@ -485,12 +492,19 @@ int mc_region_add(const char *name, int src)
 
 static void regions_load(void)
 {
-    char b[MC_MAX_REGIONS * 32];
+    static char b[MC_MAX_REGIONS * 64];
     if(tt_read_file(REGIONS_FILE, b, sizeof(b)) <= 0) return;
     for(char *p = b; *p; ) {
-        char *e = strchr(p, '\n');
+        char *e = strchr(p, '\n'), *f[4] = { p, 0, 0, 0 };
         if(e) *e = 0;
-        if(*p) mc_region_add(p, 0), mc.regions[mc.nregions - 1].src |= MC_RG_USER;
+        for(int k = 1; k < 4 && f[k - 1]; k++) if((f[k] = strchr(f[k - 1], '\t'))) *f[k]++ = 0;
+        int i = *p ? mc_region_add(p, 0) : -1;
+        if(i >= 0) {                                 /* older files: names only */
+            mc_region_t *r = &mc.regions[i];
+            r->src |= f[1] && atoi(f[1]) ? atoi(f[1]) & ~MC_RG_RADIO : MC_RG_USER;
+            if(f[2]) r->nrep = atoi(f[2]);
+            if(f[3]) r->heard = strtoul(f[3], 0, 10);
+        }
         if(!e) break;
         p = e + 1;
     }
@@ -758,6 +772,7 @@ static void on_rx_log(const uint8_t *raw, int n, int8_t snr4)
 static int sync_notable;
 static uint32_t disc_tag, disc_deadline;
 static void disc_answer(const uint8_t *d, int n);
+static void disc_path(const uint8_t *f, int len);
 static void scope_push(const char *r);
 static uint32_t pos_at;
 static void on_connected(void)
@@ -914,11 +929,11 @@ static void on_frame(const uint8_t *f, int len)
         if(len >= 3) { mc.batt_mv = f[1] | f[2] << 8; mc.gen++; }
         break;
     case RESP_SENT:
-        if(cmd == CMD_SEND_ANON_REQ && len >= 10 && mc.disc_active) {
+        if((cmd == CMD_SEND_ANON_REQ || cmd == CMD_SEND_PATH_DISCOVERY) && len >= 10 && mc.disc_active) {
             uint32_t est = rd32(f + 6);
             disc_tag = rd32(f + 2);
             if(est < 3000) est = 3000;
-            if(est > 20000) est = 20000;
+            if(est > 30000) est = 30000;
             disc_deadline = tt_ms() + est + est / 2;
         }
         if(cmd == CMD_SEND_TXT_MSG && len >= 10) {
@@ -970,7 +985,7 @@ static void on_frame(const uint8_t *f, int len)
         }
         break;
     case RESP_ERR:
-        if(cmd == CMD_SEND_ANON_REQ && mc.disc_active) disc_deadline = tt_ms();
+        if((cmd == CMD_SEND_ANON_REQ || cmd == CMD_SEND_PATH_DISCOVERY) && mc.disc_active) disc_deadline = tt_ms();
         if(cmd == CMD_SEND_CHANNEL_TXT_MSG || cmd == CMD_SEND_TXT_MSG) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
             if(m) { m->status = MC_ST_FAILED; mc.gen++; }
@@ -990,6 +1005,9 @@ static void on_frame(const uint8_t *f, int len)
             if(mc.sync_n > 1 && !sim) mesh_sync_done(mc.sync_n - 1, sync_notable);
             mc.syncing = 0; mc.gen++;
         }
+        break;
+    case PUSH_PATH_DISCOVERY:
+        disc_path(f, len);
         break;
     case PUSH_BINARY_RESPONSE:
         if(len >= 10 && mc.disc_active && rd32(f + 2) == disc_tag) disc_answer(f + 6, len - 6);
@@ -1169,31 +1187,79 @@ void mc_leave_channel(int chan)
 /* ------------------------------------------------------------ region discovery
  * Repeaters answer an anonymous "regions" request (ANON_REQ_TYPE_REGIONS)
  * sent along a direct path: we ask those whose path we know, one at a time. */
-static uint8_t disc_keys[64][32];
-static int disc_n, disc_i;
+#define DISC_MAX 24                  /* repeaters asked, the most recently heard first */
+static uint8_t disc_keys[DISC_MAX][32];
+static int disc_n, disc_i, disc_stage;  /* stage 0: path discovery sent, 1: regions request sent */
 
+static mc_contact_t *contact_by_key(const uint8_t *key)
+{
+    for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, key, 32)) return &mc.contacts[i];
+    return 0;
+}
 
+/* the regions request to the current repeater, along its path */
+static void disc_ask(mc_contact_t *ct)
+{
+    uint8_t b[1 + 32 + 2 + 64];
+    int hops = ct->path_len & 63, hsz = (ct->path_len >> 6) + 1, n = 0;
+    b[n++] = CMD_SEND_ANON_REQ;
+    memcpy(b + n, ct->key, 32); n += 32;
+    b[n++] = 0x01;                               /* ANON_REQ_TYPE_REGIONS */
+    b[n++] = ct->path_len;                       /* reply path: ours, reversed */
+    for(int h = hops - 1; h >= 0; h--) { memcpy(b + n, ct->out_path + h * hsz, hsz); n += hsz; }
+    q_push(b, n);
+    disc_stage = 1;
+    disc_tag = 0;
+    disc_deadline = tt_ms() + 20000;
+}
+
+/* next repeater: without a known path, a path discovery first (repeaters answer
+ * the regions request on a direct route only) */
 static void disc_next(void)
 {
     while(disc_i < disc_n) {
-        const uint8_t *key = disc_keys[disc_i++];
-        mc_contact_t *ct = 0;
-        for(int i = 0; i < mc.ncontacts; i++) if(!memcmp(mc.contacts[i].key, key, 32)) ct = &mc.contacts[i];
-        if(!ct || ct->path_len == 0xFF) { mc.disc_done++; continue; }
-        uint8_t b[1 + 32 + 2 + 64];
-        int hops = ct->path_len & 63, hsz = (ct->path_len >> 6) + 1, n = 0;
-        b[n++] = CMD_SEND_ANON_REQ;
-        memcpy(b + n, key, 32); n += 32;
-        b[n++] = 0x01;                               /* ANON_REQ_TYPE_REGIONS */
-        b[n++] = ct->path_len;                       /* reply path: ours, reversed */
-        for(int h = hops - 1; h >= 0; h--) { memcpy(b + n, ct->out_path + h * hsz, hsz); n += hsz; }
-        q_push(b, n);
+        mc_contact_t *ct = contact_by_key(disc_keys[disc_i++]);
+        if(!ct) { mc.disc_done++; continue; }
+        if(ct->path_len != 0xFF) { disc_ask(ct); return; }
+        uint8_t b[2 + 32];
+        b[0] = CMD_SEND_PATH_DISCOVERY; b[1] = 0;
+        memcpy(b + 2, ct->key, 32);
+        q_push(b, sizeof(b));
+        disc_stage = 0;
         disc_tag = 0;
-        disc_deadline = tt_ms() + 15000;
+        disc_deadline = tt_ms() + 30000;
         return;
     }
-    mc.disc_active = 0;
+    if(mc.disc_active) { mc.disc_active = 0; regions_save(); }
     mc.gen++;
+}
+
+/* path discovery answered: [0x8D, 0, key prefix 6, out_len, out path, in_len, in path] */
+static void disc_path(const uint8_t *f, int len)
+{
+    if(!mc.disc_active || disc_stage != 0 || disc_i < 1 || len < 9) return;
+    mc_contact_t *ct = contact_by_key(disc_keys[disc_i - 1]);
+    if(!ct || memcmp(ct->key, f + 2, 6)) return;
+    uint8_t pl = f[8];
+    int bytes = (pl & 63) * ((pl >> 6) + 1);
+    if(pl == 0xFF || (pl >> 6) == 3 || bytes > 64 || 9 + bytes > len) return;
+    ct->path_len = pl;
+    memset(ct->out_path, 0, sizeof(ct->out_path));
+    memcpy(ct->out_path, f + 9, bytes);
+    /* keep it in the radio too: the request below goes along the contact's stored path */
+    uint8_t b[1 + 32 + 3 + 64 + 32 + 12];
+    int n = 0;
+    b[n++] = CMD_ADD_UPDATE_CONTACT;
+    memcpy(b + n, ct->key, 32); n += 32;
+    b[n++] = ct->type; b[n++] = ct->flags; b[n++] = ct->path_len;
+    memcpy(b + n, ct->out_path, 64); n += 64;
+    memset(b + n, 0, 32); memcpy(b + n, ct->name, strlen(ct->name) < 32 ? strlen(ct->name) : 32); n += 32;
+    wr32(b + n, ct->last_advert); n += 4;
+    wr32(b + n, (uint32_t)ct->lat); n += 4;
+    wr32(b + n, (uint32_t)ct->lon); n += 4;
+    q_push(b, n);
+    mc.gen++;
+    disc_ask(ct);
 }
 
 static void disc_answer(const uint8_t *d, int n)     /* d: their clock (4), then "name,name," */
@@ -1216,12 +1282,23 @@ static void disc_answer(const uint8_t *d, int n)     /* d: their clock (4), then
     disc_next();
 }
 
+static int disc_cmp(const void *a, const void *b)
+{
+    const mc_contact_t *x = *(mc_contact_t *const *)a, *y = *(mc_contact_t *const *)b;
+    uint32_t tx = x->heard > x->last_advert ? x->heard : x->last_advert, ty = y->heard > y->last_advert ? y->heard : y->last_advert;
+    if((x->path_len == 0xFF) != (y->path_len == 0xFF)) return x->path_len == 0xFF ? 1 : -1;   /* known paths first */
+    return tx < ty ? 1 : tx > ty ? -1 : 0;
+}
+
 void mc_discover_regions(void)
 {
+    static mc_contact_t *rep[MC_MAX_CONTACTS];
     if(!mc.connected || mc.disc_active) return;
+    int nr = 0;
+    for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].type == MC_T_REPEATER) rep[nr++] = &mc.contacts[i];
+    qsort(rep, nr, sizeof(rep[0]), disc_cmp);
     disc_n = 0; disc_i = 0;
-    for(int i = 0; i < mc.ncontacts && disc_n < 64; i++)
-        if(mc.contacts[i].type == MC_T_REPEATER) memcpy(disc_keys[disc_n++], mc.contacts[i].key, 32);
+    for(int i = 0; i < nr && disc_n < DISC_MAX; i++) memcpy(disc_keys[disc_n++], rep[i]->key, 32);
     for(int i = 0; i < mc.nregions; i++) mc.regions[i].nrep = 0;
     mc.disc_active = 1; mc.disc_done = 0; mc.disc_total = disc_n; mc.disc_answers = 0;
     mc.gen++;
@@ -1341,6 +1418,10 @@ void mc_poll(void)
         static uint32_t last_flush, last_unread;
         if(now - last_flush > 1000) { last_flush = now; hist_flush(); }
         if(unread_dirty && now - last_unread > 5000) { last_unread = now; unread_dirty = 0; unread_save(); }
+        static uint32_t last_rg, rg_heard;
+        uint32_t h = 0;
+        for(int i = 0; i < mc.nregions; i++) h += mc.regions[i].heard;
+        if(h != rg_heard && now - last_rg > 600000) { last_rg = now; rg_heard = h; regions_save(); }   /* counters, every 10 min at most */
     }
     if(busy && now - busy_since > 3000) {          /* no answer */
         busy = 0;

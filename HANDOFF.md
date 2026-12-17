@@ -203,6 +203,11 @@ Décision : pas d'assembleur pour l'instant.
   - Clavier emoji : le premier emoji d'une page (👍, 😀…) était pris pour la touche de catégorie (même
     texte) : les catégories sont reconnues par position (id 32-37).
   - Vues du simulateur 29-37 ; `tools/fake_radio.py --many N` (synchro lente), régions, découverte, canaux.
+- 0.9.4 (retour de Seb) : les bandeaux (toast) n'affichaient que « ... » (LONG_DOT + largeur au contenu) :
+  LONG_WRAP. Découverte : les relais sans chemin connu (cas courant : les annonces ne donnent pas de chemin)
+  passent d'abord par une découverte de chemin (CMD 52 → PUSH 0x8D), chemin écrit dans la radio
+  (CMD_ADD_UPDATE_CONTACT 9) puis demande des régions ; 24 relais au plus, les plus récents ; bandeau de
+  bilan à la fin. Régions gardées avec leur origine et leurs compteurs (« nom\tsrc\tnrep\theard »).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
