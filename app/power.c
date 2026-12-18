@@ -13,6 +13,7 @@
  *    "mem" -> /sys/power/state. Only the On/Off button wakes the TomTom from it.
  */
 #include "power.h"
+#include "i18n.h"
 #include "hw.h"
 #include "audio.h"
 #include "tt_sys.h"
@@ -61,7 +62,7 @@ static void set_governor(const char *g)
     strncpy(gov_now, g, sizeof(gov_now) - 1);
 }
 
-const char *pm_governor(void) { return pm_cpu_mhz() > 0 && gov_now[0] ? gov_now : "pas de cpufreq"; }
+const char *pm_governor(void) { return pm_cpu_mhz() > 0 && gov_now[0] ? gov_now : TR("pas de cpufreq", "no cpufreq"); }
 
 int pm_cpu_mhz(void)
 {

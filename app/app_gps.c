@@ -2,6 +2,7 @@
  * app_gps.c - "GPS" (speed, position, fix) and "Satellites" (sky plot + SNR) apps.
  */
 #include "ui_common.h"
+#include "tz.h"
 #include "gps.h"
 #include "hw.h"
 #include <stdio.h>
@@ -19,8 +20,9 @@ static void fmt_coord(char *out, long v_e6, char pos, char neg)
 
 static const char *cardinal(int deg)
 {
-    static const char *n[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
-    return n[((deg + 22) / 45) % 8];
+    static const char *fr[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+    static const char *en[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+    return TR(fr, en)[((deg + 22) / 45) % 8];
 }
 
 static void gps_build(lv_obj_t *p)
@@ -51,7 +53,7 @@ static void gps_build(lv_obj_t *p)
     lv_label_set_long_mode(g_stat, LV_LABEL_LONG_DOT);
     lv_obj_align(g_stat, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    g_off = ui_label(p, &tt_font_14, COL_WARN, LV_SYMBOL_WARNING "  GPS désactivé (Paramètres › GPS)");
+    g_off = ui_label(p, &tt_font_14, COL_WARN, TR(LV_SYMBOL_WARNING "  GPS désactivé (Paramètres › GPS)", LV_SYMBOL_WARNING "  GPS off (Settings › GPS)"));
     lv_obj_align(g_off, LV_ALIGN_TOP_RIGHT, -10, 76);
 }
 
@@ -61,7 +63,7 @@ static void gps_tick(void)
     if(gps.valid) {
         lv_label_set_text_fmt(g_speed, "%d", (gps.speed_dkmh + 5) / 10);
         lv_label_set_text_fmt(g_head, LV_SYMBOL_UP " %s  %d°", cardinal(gps.course_d / 10), gps.course_d / 10);
-        fmt_coord(a, gps.lat_e6, 'N', 'S'); fmt_coord(b, gps.lon_e6, 'E', 'O');
+        fmt_coord(a, gps.lat_e6, 'N', 'S'); fmt_coord(b, gps.lon_e6, 'E', LANG_IS_FR ? 'O' : 'W');
         lv_label_set_text(g_lat, a); lv_label_set_text(g_lon, b);
         lv_label_set_text_fmt(g_alt, "alt. %d m", gps.alt_dm / 10);
     } else {
@@ -74,20 +76,20 @@ static void gps_tick(void)
     lv_obj_align_to(g_unit, g_speed, LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -12);
     if(settings.gps_on) lv_obj_add_flag(g_off, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(g_off, LV_OBJ_FLAG_HIDDEN);
 
-    const char *fix = gps.valid ? (gps.fix_mode == 3 ? "Fix 3D" : "Fix 2D") : "Pas de fix";
-    lv_label_set_text_fmt(g_fix, "%s · %d/%d sat.", fix, gps.sats_used, gps.sats_view);
+    const char *fix = gps.valid ? (gps.fix_mode == 3 ? TR("Fix 3D", "3D fix") : TR("Fix 2D", "2D fix")) : TR("Pas de fix", "No fix");
+    lv_label_set_text_fmt(g_fix, TR("%s · %d/%d sat.", "%s · %d/%d sats"), fix, gps.sats_used, gps.sats_view);
     lv_obj_set_style_text_color(g_fix, gps.valid ? COL_OK : COL_WARN, 0);
     if(gps.hdop_x10) lv_label_set_text_fmt(g_dop, "HDOP %d.%d  PDOP %d.%d", gps.hdop_x10 / 10, gps.hdop_x10 % 10,
                                            gps.pdop_x10 / 10, gps.pdop_x10 % 10);
     else lv_label_set_text(g_dop, "");
     if(gps.date_valid && gps.time_valid)
-        lv_label_set_text_fmt(g_date, "%02d/%02d/%04d %02d:%02d:%02d UTC", gps.day, gps.mon, gps.year, gps.hh, gps.mm, gps.ss);
+        { char d[16]; lv_label_set_text_fmt(g_date, "%s %02d:%02d:%02d UTC", tz_date_short(d, gps.day, gps.mon, gps.year), gps.hh, gps.mm, gps.ss); }
     else lv_label_set_text(g_date, "");
-    if(gps.port_open && gps.baud) lv_label_set_text_fmt(g_stat, "%s · %s %d bauds", gps.status, gps.dev + 5, gps.baud);
+    if(gps.port_open && gps.baud) lv_label_set_text_fmt(g_stat, TR("%s · %s %d bauds", "%s · %s %d baud"), gps.status, gps.dev + 5, gps.baud);
     else lv_label_set_text(g_stat, gps.status);
 }
 
-const app_t app_gps = { LV_SYMBOL_GPS, "GPS", 0x238636, gps_build, gps_tick, 0 };
+const app_t app_gps = { LV_SYMBOL_GPS, "GPS", "GPS", 0x238636, gps_build, gps_tick, 0 };
 
 /* ------------------------------------------------------------ satellites */
 
@@ -186,9 +188,9 @@ static void sat_build(lv_obj_t *p)
 
 static void sat_tick(void)
 {
-    lv_label_set_text_fmt(s_info, "%d utilisés / %d visibles", gps.sats_used, gps.sats_view);
+    lv_label_set_text_fmt(s_info, TR("%d utilisés / %d visibles", "%d used / %d in view"), gps.sats_used, gps.sats_view);
     lv_obj_invalidate(s_sky);
     lv_obj_invalidate(s_bars);
 }
 
-const app_t app_sat = { ICON_SATELLITE, "Satellites", 0x8957e5, sat_build, sat_tick, 0 };
+const app_t app_sat = { ICON_SATELLITE, "Satellites", "Satellites", 0x8957e5, sat_build, sat_tick, 0 };

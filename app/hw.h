@@ -28,6 +28,7 @@ typedef struct {
     int tz_auto_dst;       /* apply the zone's summer time rule */
     int mesh_sound;        /* chime on private messages and mentions */
     int mesh_gps;          /* share the GPS position in MeshCore adverts */
+    int lang;              /* LANG_EN / LANG_FR (i18n.h) */
 } settings_t;
 
 extern settings_t settings;
@@ -38,6 +39,7 @@ int  hw_backlight_raw(int level);
 int  hw_lightsensor(void);
 int  hw_battery(battery_t *b);
 int  hw_sd_mounted(void);
+void hw_restart_ui(void);              /* save, stop the helpers, exec the UI again */
 int  hw_settings_load(void);
 void hw_settings_save(void);
 void hw_usb_debug(int on);

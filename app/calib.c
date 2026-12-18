@@ -48,7 +48,7 @@ static void show_target(void)
 {
     int x, y; target_pos(step, &x, &y);
     lv_obj_set_pos(target, x - 20, y - 20);
-    lv_label_set_text_fmt(msg, "Touchez le centre de la cible (%d/4)\navec un stylet ou un ongle", step + 1);
+    lv_label_set_text_fmt(msg, TR("Touchez le centre de la cible (%d/4)\navec un stylet ou un ongle", "Touch the centre of the target (%d/4)\nwith a stylus or a fingernail"), step + 1);
 }
 
 static void calib_close(void)
@@ -103,8 +103,10 @@ static void start_test(void)
     lv_obj_add_flag(target, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(ov, LV_OBJ_FLAG_CLICKABLE);
-    lv_label_set_text(msg, "Touchez l'écran : le point doit suivre le doigt.\n"
-                           "Sans choix, l'ancien réglage revient dans 20 s.");
+    lv_label_set_text(msg, TR("Touchez l'écran : le point doit suivre le doigt.\n"
+                              "Sans choix, l'ancien réglage revient dans 20 s.",
+                              "Touch the screen: the dot must follow your finger.\n"
+                              "Without a choice, the old setting comes back in 20 s."));
     test_t0 = lv_tick_get();
 }
 
@@ -126,7 +128,7 @@ static void raw_cb(int pressed, int x, int y)
     ts_raw_mode(0);
     int b[4];
     if(!solve(b)) {
-        lv_label_set_text(msg, "Points incohérents, on recommence.");
+        lv_label_set_text(msg, TR("Points incohérents, on recommence.", "Inconsistent points, starting again."));
         start_targets();
         return;
     }
@@ -223,9 +225,9 @@ void calib_start(void)
     lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -8);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    button(bar, "Annuler", COL_PANEL2, btn_cancel);
-    button(bar, "Recommencer", COL_PANEL2, btn_retry);
-    button(bar, LV_SYMBOL_OK " Enregistrer", COL_ACCENT, btn_save);
+    button(bar, TR("Annuler", "Cancel"), COL_PANEL2, btn_cancel);
+    button(bar, TR("Recommencer", "Retry"), COL_PANEL2, btn_retry);
+    button(bar, TR(LV_SYMBOL_OK " Enregistrer", LV_SYMBOL_OK " Save"), COL_ACCENT, btn_save);
 
     timer = lv_timer_create(tick, 500, NULL);
     if(!ts_present()) {                     /* simulator / no touchscreen: show the first target */

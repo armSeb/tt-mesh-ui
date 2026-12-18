@@ -10,6 +10,7 @@
 #include "mc.h"
 #include "audio.h"
 #include "hw.h"
+#include "i18n.h"
 #include "power.h"
 #include "map_proc.h"
 #include "map/ttmap.h"
@@ -24,7 +25,7 @@ void tt_assert_fail(void)
 
 static uint32_t tick_cb(void) { return tt_ms(); }
 
-static int sim_mode;
+int sim_mode;                 /* --sim: no device, hw_restart_ui does nothing */
 static int fb_init_sim(const char *path);
 /* --------------------------------------------------------- framebuffer */
 
@@ -387,6 +388,12 @@ int main(int argc, char **argv)
     tt_envp = argv + argc + 1;          /* environment as given by /etc/rc */
     tt_puts("tt-mesh-ui: start\n");
 
+    int force_lang = -1;                                 /* --lang en|fr before any other option */
+    if(argc > 2 && !strcmp(argv[1], "--lang")) {
+        force_lang = !strcmp(argv[2], "fr") ? LANG_FR : LANG_EN;
+        argv[2] = argv[0]; argv += 2; argc -= 2;
+    }
+
     if(argc > 2 && !strcmp(argv[1], "--ttbl-sec0"))     /* --ttbl-sec0 ttsystem > initramfs.gz */
         return ttbl_sec0(argv[2]);
 
@@ -431,6 +438,7 @@ int main(int argc, char **argv)
 
     hw_init();
     hw_settings_load();                      /* flash copy: available at once */
+    if(force_lang >= 0) settings.lang = force_lang;
     hw_backlight_set(settings.backlight);
     audio_set_volume(settings.volume);
     gps_init();

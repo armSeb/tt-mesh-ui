@@ -5,41 +5,43 @@
  */
 #include "tz.h"
 #include "hw.h"
+#include "i18n.h"
+#include <stdio.h>
 #include "tt_sys.h"
 #include <string.h>
 
 enum { R_NONE, R_EU, R_US, R_AU, R_NZ };
 
-typedef struct { const char *name; int16_t off; uint8_t rule; } zone_t;
+typedef struct { const char *name, *name_en; int16_t off; uint8_t rule; } zone_t;
 
 static const zone_t zones[] = {
-    { "UTC", 0, R_NONE },
-    { "Londres, Lisbonne, Dublin (UTC)", 0, R_EU },
-    { "Paris, Bruxelles, Berlin (UTC+1)", 60, R_EU },
-    { "Athènes, Helsinki, Kiev (UTC+2)", 120, R_EU },
-    { "Moscou, Istanbul (UTC+3)", 180, R_NONE },
-    { "Mayotte, Nairobi (UTC+3)", 180, R_NONE },
-    { "La Réunion, Maurice, Dubaï (UTC+4)", 240, R_NONE },
-    { "Inde (UTC+5:30)", 330, R_NONE },
-    { "Pékin, Singapour (UTC+8)", 480, R_NONE },
-    { "Tokyo, Séoul (UTC+9)", 540, R_NONE },
-    { "Sydney, Melbourne (UTC+10)", 600, R_AU },
-    { "Nouvelle-Calédonie (UTC+11)", 660, R_NONE },
-    { "Auckland, Wallis (UTC+12)", 720, R_NZ },
-    { "Tahiti (UTC-10)", -600, R_NONE },
-    { "Los Angeles, Vancouver (UTC-8)", -480, R_US },
-    { "Denver (UTC-7)", -420, R_US },
-    { "Chicago, Mexico (UTC-6)", -360, R_US },
-    { "New York, Montréal (UTC-5)", -300, R_US },
-    { "Guadeloupe, Martinique (UTC-4)", -240, R_NONE },
-    { "Guyane, São Paulo (UTC-3)", -180, R_NONE },
-    { "Saint-Pierre-et-Miquelon (UTC-3)", -180, R_US },
-    { "Açores (UTC-1)", -60, R_EU },
+    { "UTC", "UTC", 0, R_NONE },
+    { "Londres, Lisbonne, Dublin (UTC)", "London, Lisbon, Dublin (UTC)", 0, R_EU },
+    { "Paris, Bruxelles, Berlin (UTC+1)", "Paris, Brussels, Berlin (UTC+1)", 60, R_EU },
+    { "Athènes, Helsinki, Kiev (UTC+2)", "Athens, Helsinki, Kyiv (UTC+2)", 120, R_EU },
+    { "Moscou, Istanbul (UTC+3)", "Moscow, Istanbul (UTC+3)", 180, R_NONE },
+    { "Mayotte, Nairobi (UTC+3)", "Mayotte, Nairobi (UTC+3)", 180, R_NONE },
+    { "La Réunion, Maurice, Dubaï (UTC+4)", "Réunion, Mauritius, Dubai (UTC+4)", 240, R_NONE },
+    { "Inde (UTC+5:30)", "India (UTC+5:30)", 330, R_NONE },
+    { "Pékin, Singapour (UTC+8)", "Beijing, Singapore (UTC+8)", 480, R_NONE },
+    { "Tokyo, Séoul (UTC+9)", "Tokyo, Seoul (UTC+9)", 540, R_NONE },
+    { "Sydney, Melbourne (UTC+10)", "Sydney, Melbourne (UTC+10)", 600, R_AU },
+    { "Nouvelle-Calédonie (UTC+11)", "New Caledonia (UTC+11)", 660, R_NONE },
+    { "Auckland, Wallis (UTC+12)", "Auckland, Wallis (UTC+12)", 720, R_NZ },
+    { "Tahiti (UTC-10)", "Tahiti (UTC-10)", -600, R_NONE },
+    { "Los Angeles, Vancouver (UTC-8)", "Los Angeles, Vancouver (UTC-8)", -480, R_US },
+    { "Denver (UTC-7)", "Denver (UTC-7)", -420, R_US },
+    { "Chicago, Mexico (UTC-6)", "Chicago, Mexico (UTC-6)", -360, R_US },
+    { "New York, Montréal (UTC-5)", "New York, Montréal (UTC-5)", -300, R_US },
+    { "Guadeloupe, Martinique (UTC-4)", "Guadeloupe, Martinique (UTC-4)", -240, R_NONE },
+    { "Guyane, São Paulo (UTC-3)", "French Guiana, São Paulo (UTC-3)", -180, R_NONE },
+    { "Saint-Pierre-et-Miquelon (UTC-3)", "Saint Pierre and Miquelon (UTC-3)", -180, R_US },
+    { "Açores (UTC-1)", "Azores (UTC-1)", -60, R_EU },
 };
 #define NZONES (int)(sizeof(zones) / sizeof(zones[0]))
 
 int tz_count(void) { return NZONES; }
-const char *tz_name(int i) { return i >= 0 && i < NZONES ? zones[i].name : "?"; }
+const char *tz_name(int i) { return i >= 0 && i < NZONES ? TR(zones[i].name, zones[i].name_en) : "?"; }
 int tz_has_dst(int i) { return i >= 0 && i < NZONES && zones[i].rule != R_NONE; }
 
 const char *tz_options(void)
@@ -48,7 +50,7 @@ const char *tz_options(void)
     if(!buf[0])
         for(int i = 0; i < NZONES; i++) {
             if(i) strcat(buf, "\n");
-            strcat(buf, zones[i].name);
+            strcat(buf, tz_name(i));
         }
     return buf;
 }
@@ -149,15 +151,33 @@ void tz_localtime(int64_t utc, tz_tm_t *t)
     t->off_min = off;
 }
 
-const char *tz_wday_fr(int w)
+const char *tz_wday(int w)
 {
-    static const char *n[] = { "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi" };
-    return n[w % 7];
+    static const char *fr[] = { "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi" };
+    static const char *en[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    return TR(fr, en)[w % 7];
 }
 
-const char *tz_month_fr(int m)
+const char *tz_month(int m)
 {
-    static const char *n[] = { "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-                               "août", "septembre", "octobre", "novembre", "décembre" };
-    return n[(m - 1) % 12];
+    static const char *fr[] = { "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+                                "août", "septembre", "octobre", "novembre", "décembre" };
+    static const char *en[] = { "January", "February", "March", "April", "May", "June", "July",
+                                "August", "September", "October", "November", "December" };
+    return TR(fr, en)[(m - 1) % 12];
+}
+
+/* "jeudi 18 décembre" / "Thursday 18 December" */
+char *tz_date_long(char *b, int wday, int day, int mon)
+{
+    sprintf(b, "%s %d %s", tz_wday(wday), day, tz_month(mon));
+    return b;
+}
+
+/* "18/12/2026" / "2026-12-18" */
+char *tz_date_short(char *b, int day, int mon, int year)
+{
+    if(LANG_IS_FR) sprintf(b, "%02d/%02d/%04d", day, mon, year);
+    else sprintf(b, "%04d-%02d-%02d", year, mon, day);
+    return b;
 }

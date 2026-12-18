@@ -273,7 +273,7 @@ void ui_open(const app_t *a)
         return;
     }
     if(!app_pages[i]) { app_pages[i] = new_page(); a->build(app_pages[i]); }
-    push(app_pages[i], a->name, a, 0, 0);
+    push(app_pages[i], APP_NAME_OF(a), a, 0, 0);
 }
 
 lv_obj_t *ui_push_page(const char *title, void (*tick)(void))
@@ -399,7 +399,7 @@ static void update_status(void)
 
 static lv_obj_t *d_clock, *d_date, *d_music_t, *d_music_s, *d_gps_t, *d_gps_s, *d_music_ic;
 
-static void grid_open(lv_event_t *e) { (void)e; push(grid, "Applications", 0, 0, 0); }
+static void grid_open(lv_event_t *e) { (void)e; push(grid, TR("Applications", "Apps"), 0, 0, 0); }
 static void desk_music(lv_event_t *e) { (void)e; ui_open(&app_music); }
 static void desk_gps(lv_event_t *e) { (void)e; ui_open(&app_gps); }
 
@@ -456,7 +456,7 @@ static void build_desktop(void)
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_add_flag(b, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(b, grid_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(ui_label(b, &tt_font_14, COL_TEXT, ICON_GRID "   Applications"));
+    lv_obj_center(ui_label(b, &tt_font_14, COL_TEXT, TR(ICON_GRID "   Applications", ICON_GRID "   Apps")));
 }
 
 static void update_desktop(void)
@@ -465,29 +465,29 @@ static void update_desktop(void)
     fmt_time(b); set_text(d_clock, b);
     if(tz_clock_valid()) {
         tz_tm_t t; tz_localtime(tz_now_utc(), &t);
-        sprintf(b, "%s %d %s", tz_wday_fr(t.wday), t.day, tz_month_fr(t.mon));
-        b[0] -= 32;                                  /* capital letter (ASCII day names) */
-    } else strcpy(b, settings.gps_on ? "En attente de l'heure GPS" : "Heure non réglée");
+        tz_date_long(b, t.wday, t.day, t.mon);
+        if(b[0] >= 'a' && b[0] <= 'z') b[0] -= 32;    /* capital letter (ASCII day names) */
+    } else strcpy(b, settings.gps_on ? TR("En attente de l'heure GPS", "Waiting for GPS time") : TR("Heure non réglée", "Time not set"));
     set_text(d_date, b);
 
     const char *np = music_now_playing();
     if(np) {
         set_text(d_music_t, np);
-        set_text(d_music_s, audio->state == AUD_PAUSED ? "en pause" : "lecture en cours");
+        set_text(d_music_s, audio->state == AUD_PAUSED ? TR("en pause", "paused") : TR("lecture en cours", "playing"));
         set_text(d_music_ic, audio->state == AUD_PAUSED ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
     } else {
-        set_text(d_music_t, "Musique");
-        set_text(d_music_s, "aucune lecture");
+        set_text(d_music_t, TR("Musique", "Music"));
+        set_text(d_music_s, TR("aucune lecture", "nothing playing"));
         set_text(d_music_ic, LV_SYMBOL_AUDIO);
     }
 
-    if(!settings.gps_on) { set_text(d_gps_t, "GPS"); set_text(d_gps_s, "désactivé"); }
+    if(!settings.gps_on) { set_text(d_gps_t, "GPS"); set_text(d_gps_s, TR("désactivé", "off")); }
     else if(gps.valid) {
         sprintf(b, "%d km/h", (gps.speed_dkmh + 5) / 10); set_text(d_gps_t, b);
-        sprintf(b, "fix %dD · %d sat.", gps.fix_mode == 3 ? 3 : 2, gps.sats_used); set_text(d_gps_s, b);
+        sprintf(b, TR("fix %dD · %d sat.", "%dD fix · %d sats"), gps.fix_mode == 3 ? 3 : 2, gps.sats_used); set_text(d_gps_s, b);
     } else {
         set_text(d_gps_t, "GPS");
-        sprintf(b, gps.nmea_ok ? "recherche · %d sat." : "démarrage…", gps.sats_view); set_text(d_gps_s, b);
+        sprintf(b, gps.nmea_ok ? TR("recherche · %d sat.", "searching · %d sats") : TR("démarrage…", "starting…"), gps.sats_view); set_text(d_gps_s, b);
     }
 }
 
@@ -502,7 +502,7 @@ static void nav_cb(lv_event_t *e)
     lv_obj_set_size(ov, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(ov, lv_color_black(), 0);
     lv_obj_set_style_border_width(ov, 0, 0);
-    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, "Lancement de TomTom…"));
+    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, TR("Lancement de TomTom…", "Starting TomTom…")));
     lv_refr_now(NULL);
     hw_launch_ttn();
     lv_obj_delete(ov);            /* exec failed */
@@ -545,8 +545,8 @@ static void build_grid(void)
     lv_obj_set_style_pad_all(grid, 8, 0);
     lv_obj_set_style_pad_gap(grid, 8, 0);
     for(int i = 0; i < NAPPS; i++)
-        tile(grid, apps[i]->icon, apps[i]->name, apps[i]->color, tile_cb, (void *)apps[i]);
-    tile(grid, LV_SYMBOL_VIDEO, "Démo", 0x9d3ad8, demo_cb, 0);
+        tile(grid, apps[i]->icon, APP_NAME_OF(apps[i]), apps[i]->color, tile_cb, (void *)apps[i]);
+    tile(grid, LV_SYMBOL_VIDEO, TR("Démo", "Demo"), 0x9d3ad8, demo_cb, 0);
     if(hw_have_ttn()) tile(grid, ICON_PIN, "TomTom", 0x238636, nav_cb, 0);
 }
 
@@ -571,7 +571,7 @@ static void qp_vol(lv_event_t *e)
 {
     int v = lv_slider_get_value(lv_event_get_target(e));
     ui_set_volume(v);
-    lv_label_set_text_fmt(lv_event_get_user_data(e), v ? "%d %%" : "muet", v);
+    lv_label_set_text_fmt(lv_event_get_user_data(e), v ? "%d %%" : TR("muet", "muted"), v);
     update_status();
 }
 
@@ -652,12 +652,12 @@ static void quick_open(lv_event_t *e)
     lv_obj_set_style_border_color(qp, COL_ACCENT, 0);
 
     qp_slider(qp, 6, ICON_SUN, 5, settings.backlight, qp_bl, "%d %%");
-    lv_obj_t *s = qp_slider(qp, 44, ui_volume_icon(), 0, settings.volume, qp_vol, settings.volume ? "%d %%" : "muet");
+    lv_obj_t *s = qp_slider(qp, 44, ui_volume_icon(), 0, settings.volume, qp_vol, settings.volume ? "%d %%" : TR("muet", "muted"));
     lv_obj_add_event_cb(s, qp_beep, LV_EVENT_RELEASED, NULL);
     qp_button(qp, 0, LV_SYMBOL_GPS, "GPS", settings.gps_on, 1, 0);
     qp_button(qp, 75, LV_SYMBOL_BLUETOOTH, "Bluetooth", settings.bt_on, hw_bt_present(), 1);
     qp_button(qp, 150, LV_SYMBOL_USB, "USB", settings.usb_debug, hw_usb_available(), 2);
-    qp_button(qp, 225, ICON_MOON, "Veille", 0, 1, -1);
+    qp_button(qp, 225, ICON_MOON, TR("Veille", "Sleep"), 0, 1, -1);
 
     lv_anim_t a; lv_anim_init(&a);
     lv_anim_set_var(&a, qp);
@@ -684,7 +684,7 @@ static void pm_action(lv_event_t *e)
     lv_obj_set_size(ov, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(ov, lv_color_black(), 0);
     lv_obj_set_style_border_width(ov, 0, 0);
-    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, a == 2 ? "Redémarrage…" : "Arrêt…"));
+    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, a == 2 ? TR("Redémarrage…", "Restarting…") : TR("Arrêt…", "Shutting down…")));
     lv_refr_now(NULL);
     hw_power(a == 2);             /* "off" = suspend to RAM, returns on wake-up */
     lv_obj_delete(ov);
@@ -722,12 +722,12 @@ void ui_power_menu(void)
     lv_obj_center(c);
     lv_obj_set_style_border_width(c, 1, 0);
     lv_obj_set_style_border_color(c, COL_PANEL2, 0);
-    lv_obj_t *t = ui_label(c, &tt_font_14, COL_TEXT, LV_SYMBOL_POWER "  Alimentation");
+    lv_obj_t *t = ui_label(c, &tt_font_14, COL_TEXT, TR(LV_SYMBOL_POWER "  Alimentation", LV_SYMBOL_POWER "  Power"));
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 2, 0);
-    pm_button(c, 0, ICON_MOON, "Veille écran", COL_PANEL2, 0);
-    pm_button(c, 96, LV_SYMBOL_POWER, "Éteindre", lv_color_hex(0xb62324), 1);
-    pm_button(c, 192, LV_SYMBOL_REFRESH, "Redémarrer", lv_color_hex(0x1f6feb), 2);
-    lv_obj_t *n = ui_label(c, &tt_font_12, COL_DIM, "Éteindre = veille profonde, réveil par On/Off");
+    pm_button(c, 0, ICON_MOON, TR("Veille écran", "Screen off"), COL_PANEL2, 0);
+    pm_button(c, 96, LV_SYMBOL_POWER, TR("Éteindre", "Power off"), lv_color_hex(0xb62324), 1);
+    pm_button(c, 192, LV_SYMBOL_REFRESH, TR("Redémarrer", "Restart"), lv_color_hex(0x1f6feb), 2);
+    lv_obj_t *n = ui_label(c, &tt_font_12, COL_DIM, TR("Éteindre = veille profonde, réveil par On/Off", "Power off = deep sleep, wake up with On/Off"));
     lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, 2);
 }
 
@@ -782,6 +782,7 @@ void ui_sim(int view)
     case 5: ui_open(&app_energy); break;
     case 6: ui_open(&app_settings); break;
     case 7: case 11: case 12: case 13: ui_open(&app_settings); settings_sim(view); break;
+    case 41: ui_open(&app_settings); settings_sim(16); break;   /* language */
     case 8: quick_open(NULL); break;
     case 9: ui_power_menu(); break;
     case 10: ui_open(&app_music); music_sim_files(); break;

@@ -9,6 +9,7 @@
 #ifndef UI_COMMON_H
 #define UI_COMMON_H
 #include "lvgl.h"
+#include "i18n.h"
 
 LV_FONT_DECLARE(tt_font_12)
 LV_FONT_DECLARE(tt_font_14)
@@ -70,12 +71,15 @@ extern int ui_scr_w, ui_scr_h;          /* set from the framebuffer before ui_in
 
 typedef struct app {
     const char *icon;
-    const char *name;
+    const char *name;                     /* French */
+    const char *name_en;                  /* English */
     uint32_t color;                       /* tile colour */
     void (*build)(lv_obj_t *page);        /* page is CONTENT_H high, built on first open */
     void (*tick)(void);                   /* every 500 ms while the app is on screen */
     void (*show)(void);                   /* optional: brought on screen */
 } app_t;
+
+#define APP_NAME_OF(a) TR((a)->name, (a)->name_en)
 
 extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh;
 

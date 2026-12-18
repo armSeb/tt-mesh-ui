@@ -6,6 +6,7 @@
  * with struct sizes as the OABI gcc-3.3 kernel sees them.
  */
 #include "hw.h"
+#include "i18n.h"
 #include "audio.h"
 #include "map_proc.h"
 #include "gps.h"
@@ -165,6 +166,8 @@ int hw_sd_mounted(void)
     return last;
 }
 
+static int lang_seen;
+
 static int parse_cfg(const char *path)
 {
     char buf[640];
@@ -184,6 +187,7 @@ static int parse_cfg(const char *path)
         else if(!strncmp(p, "tz_dst=", 7)) settings.tz_auto_dst = atoi(p + 7);
         else if(!strncmp(p, "mesh_sound=", 11)) settings.mesh_sound = atoi(p + 11);
         else if(!strncmp(p, "mesh_gps=", 9)) settings.mesh_gps = atoi(p + 9);
+        else if(!strncmp(p, "lang=", 5)) { settings.lang = !strncmp(p + 5, "fr", 2) ? LANG_FR : LANG_EN; lang_seen = 1; }
         else if(!strncmp(p, "music_dir=", 10) && !strncmp(p + 10, "/mnt/sdcard", 11)) {
             strncpy(settings.music_dir, p + 10, sizeof(settings.music_dir) - 1);
             settings.music_dir[sizeof(settings.music_dir) - 1] = 0;
@@ -203,6 +207,8 @@ int hw_settings_load(void)
     int r = parse_cfg(CFG_FLASH) == 0 ? 0 : parse_cfg(CFG_OLD_FLASH) == 0 ? 0 :
             hw_sd_mounted() && (parse_cfg(CFG_SD) == 0 || parse_cfg(CFG_OLD_SD) == 0) ? 0 : -1;
     if(settings.tz < 0 || settings.tz >= tz_count()) settings.tz = 2;
+    /* no "lang=": a new install starts in English, an older (French only) one stays in French */
+    if(!lang_seen) settings.lang = r == 0 ? LANG_FR : LANG_EN;
     return r;
 }
 
@@ -231,10 +237,11 @@ void hw_settings_save(void)
     static char last[512];
     char buf[512];
     int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
-                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmusic_dir=%s\n",
+                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nlang=%s\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
-                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.music_dir);
+                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps,
+                     settings.lang == LANG_FR ? "fr" : "en", settings.music_dir);
     if(!strcmp(buf, last)) return;            /* nothing changed: spare the flash */
     int ok = write_cfg(CFG_FLASH, buf, n) == 0;
     if(ok) tt_unlink(CFG_OLD_FLASH);          /* an old file must never be read instead */
@@ -287,6 +294,25 @@ int hw_launch_ttn(void)
     char *argv[] = { "ttn", 0 };
     tt_execve("/bin/ttn", argv, tt_envp);
     return -1;
+}
+
+/* language change: the simplest way to rebuild every page is a fresh start.
+ * Same clean-up as for ttn, then exec ourselves (rc's loop would also restart
+ * us after an exit, but a second later and through the boot path). */
+void hw_restart_ui(void)
+{
+    extern char **tt_envp;
+    extern int sim_mode;
+    if(sim_mode) return;
+    audio_shutdown();
+    mapr_shutdown();
+    hw_settings_save();
+    tt_sync();
+    int keep = gps_fd();
+    for(int fd = 3; fd < 256; fd++) if(fd != keep) tt_close(fd);
+    char *argv[] = { "tt-mesh-ui", 0 };
+    tt_execve("/bin/tt-mesh-ui", argv, tt_envp);
+    tt_exit(0);                       /* rc starts the UI again */
 }
 
 static void write_state(const char *st)
