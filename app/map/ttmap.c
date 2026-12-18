@@ -45,21 +45,92 @@ typedef struct {
     uint8_t font, w, h; int8_t ox, oy; uint8_t hw, hh; int8_t hox, hoy; uint8_t pad; uint16_t pad2; uint32_t off;
 } glyph_t;
 
-struct ttmap {
+/*
+ * The tile index stays in the file (a country has millions of tiles): only one entry in TM_BLK
+ * is kept in memory (z, y, x), and a lookup reads the one block of TM_BLK entries that can hold
+ * the tile. Maps from mkmap 1.1 store these samples (header +48: offset, +52: block size);
+ * for older maps they are read from the index at open. A map above 2 GiB comes in parts
+ * (france.ttm, france.2.ttm...; header +44: number of parts) holding consecutive tiles.
+ */
+#define TM_BLK 128
+#define TM_MAXPART 16
+#define TM_BCACHE 4
+
+typedef struct {
     mfile_t f;
+    uint32_t ntiles, index_off, nblk;
+    uint32_t (*ztab)[2];
+    uint32_t *samp;                 /* z, y, x of entry i * TM_BLK */
+    uint32_t first[3], last[3];     /* z, y, x of the first and last tile of the part */
+} tpart_t;
+
+struct ttmap {
+    tpart_t part[TM_MAXPART];
+    int nparts;
     int zmin, zmax, sea_bg;
     int gzmax;                      /* last zoom with geometry; above: label-only tiles */
     uint32_t ntiles, nglyphs;
     int32_t box[4];
-    uint32_t (*ztab)[2];
-    tindex_t *index;
     glyph_t *glyphs;
     uint8_t *gdata; uint32_t gbase;
     uint8_t *blob; uint32_t blob_cap;
     uint8_t *lblob; uint32_t lblob_cap;    /* label-only tile */
+    struct { int part; uint32_t blk, n, age; tindex_t e[TM_BLK]; } bc[TM_BCACHE];   /* index blocks */
+    uint32_t age;
 };
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/* zoom of index entry i of a part */
+static uint32_t entry_z(const ttmap_t *m, const tpart_t *p, uint32_t i)
+{
+    for(int z = m->zmin; z <= m->zmax; z++) {
+        uint32_t lo = p->ztab[z - m->zmin][0], n = p->ztab[z - m->zmin][1];
+        if(n && i >= lo && i < lo + n) return (uint32_t)z;
+    }
+    return 0;
+}
+
+static int key_cmp(const uint32_t *a, uint32_t z, uint32_t y, uint32_t x)
+{
+    if(a[0] != z) return a[0] < z ? -1 : 1;
+    if(a[1] != y) return a[1] < y ? -1 : 1;
+    if(a[2] != x) return a[2] < x ? -1 : 1;
+    return 0;
+}
+
+static int open_part(ttmap_t *m, tpart_t *p, mfile_t f, const uint8_t *h)
+{
+    int nz = m->zmax - m->zmin + 1;
+    p->f = f;
+    p->ntiles = rd32(h + 12);
+    p->index_off = rd32(h + 16);
+    p->nblk = (p->ntiles + TM_BLK - 1) / TM_BLK;
+    p->ztab = malloc(nz * 8);
+    p->samp = malloc(p->nblk * 12 + 1);
+    if(!p->ztab || !p->samp || mf_read(f, 64, p->ztab, nz * 8)) return -1;
+    uint32_t soff = rd32(h + 48), sblk = rd32(h + 52);
+    if(soff && sblk == TM_BLK) {
+        if(mf_read(f, soff, p->samp, p->nblk * 12)) return -1;
+    } else {                        /* older map: take the samples from the index */
+        static tindex_t chunk[512];
+        for(uint32_t i = 0; i < p->ntiles; i += 512) {
+            uint32_t n = p->ntiles - i < 512 ? p->ntiles - i : 512;
+            if(mf_read(f, p->index_off + i * 16, chunk, n * 16)) return -1;
+            for(uint32_t j = (i + TM_BLK - 1) / TM_BLK * TM_BLK; j < i + n; j += TM_BLK) {
+                uint32_t *s = p->samp + j / TM_BLK * 3;
+                s[0] = entry_z(m, p, j); s[1] = chunk[j - i].y; s[2] = chunk[j - i].x;
+            }
+        }
+    }
+    if(p->ntiles) {
+        tindex_t e;
+        memcpy(p->first, p->samp, 12);
+        if(mf_read(f, p->index_off + (p->ntiles - 1) * 16, &e, 16)) return -1;
+        p->last[0] = entry_z(m, p, p->ntiles - 1); p->last[1] = e.y; p->last[2] = e.x;
+    }
+    return 0;
+}
 
 ttmap_t *ttmap_open(const char *path)
 {
@@ -68,23 +139,45 @@ ttmap_t *ttmap_open(const char *path)
     if(MF_BAD(f)) return 0;
     if(mf_read(f, 0, h, 64) || memcmp(h, "TTMAP\x01", 6)) { mf_close(f); return 0; }
     ttmap_t *m = calloc(1, sizeof(*m));
-    m->f = f;
     m->zmin = h[8]; m->zmax = h[9]; m->sea_bg = h[10] & 1;
     m->gzmax = h[11] && h[11] < m->zmax ? h[11] : m->zmax;
-    m->ntiles = rd32(h + 12);
-    uint32_t index_off = rd32(h + 16), glyph_off = rd32(h + 20);
+    uint32_t glyph_off = rd32(h + 20);
     m->nglyphs = rd32(h + 24);
     for(int i = 0; i < 4; i++) m->box[i] = (int32_t)rd32(h + 28 + 4 * i);
-    int nz = m->zmax - m->zmin + 1;
-    m->ztab = malloc(nz * 8);
-    m->index = malloc(m->ntiles * sizeof(tindex_t) + 1);
+    for(int i = 0; i < TM_BCACHE; i++) m->bc[i].part = -1;
+    int np = h[44] ? h[44] : 1;
+    if(np > TM_MAXPART) np = TM_MAXPART;
+    m->nparts = 1;
+    if(open_part(m, &m->part[0], f, h)) { ttmap_close(m); return 0; }
+    for(int i = 1; i < np; i++) {       /* france.ttm -> france.2.ttm, france.3.ttm... */
+        char pp[256];
+        int l = (int)strlen(path);
+        if(l < 4 || l > 240) break;
+        memcpy(pp, path, l - 4);
+        char *q = pp + l - 4;
+        *q++ = '.';
+        if(i + 1 >= 10) *q++ = (char)('0' + (i + 1) / 10);
+        *q++ = (char)('0' + (i + 1) % 10);
+        memcpy(q, ".ttm", 5);
+        uint8_t h2[64];
+        mfile_t f2 = mf_open(pp);
+        if(MF_BAD(f2)) break;
+        if(mf_read(f2, 0, h2, 64) || memcmp(h2, "TTMAP\x01", 6) || open_part(m, &m->part[i], f2, h2)) {
+            m->part[i].f = f2; m->nparts = i + 1; ttmap_close(m); return 0;
+        }
+        m->nparts = i + 1;
+    }
+    for(int i = 0; i < m->nparts; i++) m->ntiles += m->part[i].ntiles;
     m->glyphs = malloc(m->nglyphs * sizeof(glyph_t) + 1);
-    if(mf_read(f, 64, m->ztab, nz * 8) || mf_read(f, index_off, m->index, m->ntiles * 16) ||
-       mf_read(f, glyph_off, m->glyphs, m->nglyphs * 16)) { ttmap_close(m); return 0; }
+    if(mf_read(f, glyph_off, m->glyphs, m->nglyphs * 16)) { ttmap_close(m); return 0; }
     /* glyph bitmaps: from the first glyph bitmap to the first tile blob */
     m->gbase = glyph_off + m->nglyphs * 16;
-    uint32_t gend = m->ntiles ? m->index[0].off : m->gbase;
-    for(uint32_t i = 0; i < m->ntiles; i++) if(m->index[i].off < gend) gend = m->index[i].off;
+    uint32_t gend = m->gbase;
+    if(m->part[0].ntiles) {
+        tindex_t e;
+        if(mf_read(f, m->part[0].index_off, &e, 16)) { ttmap_close(m); return 0; }
+        gend = e.off;
+    }
     m->gdata = malloc(gend - m->gbase + 1);
     if(mf_read(f, m->gbase, m->gdata, gend - m->gbase)) { ttmap_close(m); return 0; }
     return m;
@@ -93,8 +186,11 @@ ttmap_t *ttmap_open(const char *path)
 void ttmap_close(ttmap_t *m)
 {
     if(!m) return;
-    mf_close(m->f);
-    free(m->ztab); free(m->index); free(m->glyphs); free(m->gdata); free(m->blob); free(m->lblob);
+    for(int i = 0; i < m->nparts; i++) {
+        if(!MF_BAD(m->part[i].f)) mf_close(m->part[i].f);
+        free(m->part[i].ztab); free(m->part[i].samp);
+    }
+    free(m->glyphs); free(m->gdata); free(m->blob); free(m->lblob);
     free(m);
 }
 
@@ -112,16 +208,49 @@ void ttmap_lonlat_to_px(int32_t lon_e6, int32_t lat_e6, int z, int32_t *x, int32
     *y = (int32_t)((1.0 - log(tan(lat) + 1.0 / cos(lat)) / M_PI) / 2.0 * w);
 }
 
-static const tindex_t *find_tile(ttmap_t *m, int z, uint32_t x, uint32_t y)
+/* tile (z, x, y) -> its index entry and part; 0 if the map has no such tile */
+static int find_tile(ttmap_t *m, int z, uint32_t x, uint32_t y, tindex_t *out, int *part)
 {
     if(z < m->zmin || z > m->zmax) return 0;
-    uint32_t lo = m->ztab[z - m->zmin][0], n = m->ztab[z - m->zmin][1], hi = lo + n;
-    while(lo < hi) {
-        uint32_t mid = (lo + hi) / 2;
-        const tindex_t *t = &m->index[mid];
-        if(t->y < y || (t->y == y && t->x < x)) lo = mid + 1; else hi = mid;
+    for(int pi = 0; pi < m->nparts; pi++) {
+        tpart_t *p = &m->part[pi];
+        if(!p->ntiles || key_cmp(p->first, z, y, x) > 0 || key_cmp(p->last, z, y, x) < 0) continue;
+        /* last block whose first entry is <= the tile */
+        uint32_t lo = 0, hi = p->nblk;
+        while(hi - lo > 1) {
+            uint32_t mid = (lo + hi) / 2;
+            if(key_cmp(p->samp + mid * 3, z, y, x) <= 0) lo = mid; else hi = mid;
+        }
+        int c = -1, old = 0;
+        for(int i = 0; i < TM_BCACHE; i++) {
+            if(m->bc[i].part == pi && m->bc[i].blk == lo) { c = i; break; }
+            if(m->bc[i].age < m->bc[old].age) old = i;
+        }
+        if(c < 0) {
+            c = old;
+            uint32_t n = p->ntiles - lo * TM_BLK < TM_BLK ? p->ntiles - lo * TM_BLK : TM_BLK;
+            m->bc[c].part = -1;
+            if(mf_read(p->f, p->index_off + lo * TM_BLK * 16, m->bc[c].e, n * 16)) return 0;
+            m->bc[c].part = pi; m->bc[c].blk = lo; m->bc[c].n = n;
+        }
+        m->bc[c].age = ++m->age;
+        /* the entries of zoom z inside the block, sorted by (y, x) */
+        uint32_t zl = p->ztab[z - m->zmin][0], zn = p->ztab[z - m->zmin][1];
+        uint32_t b0 = lo * TM_BLK;
+        if(!zn || zl + zn <= b0) return 0;
+        uint32_t a = zl > b0 ? zl - b0 : 0, e = zl + zn - b0;
+        if(e > m->bc[c].n) e = m->bc[c].n;
+        while(a < e) {
+            uint32_t mid = (a + e) / 2;
+            const tindex_t *t = &m->bc[c].e[mid];
+            if(t->y < y || (t->y == y && t->x < x)) a = mid + 1; else e = mid;
+        }
+        if(b0 + a < zl + zn && a < m->bc[c].n && m->bc[c].e[a].x == x && m->bc[c].e[a].y == y) {
+            *out = m->bc[c].e[a]; *part = pi;
+            return 1;
+        }
+        return 0;
     }
-    if(lo < m->ztab[z - m->zmin][0] + n && m->index[lo].x == x && m->index[lo].y == y) return &m->index[lo];
     return 0;
 }
 
@@ -554,10 +683,17 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
     if(st) memset(st, 0, sizeof(*st));
     int dz = z > m->gzmax ? z - m->gzmax : 0;
     if(dz > 6) dz = 6;
+    tindex_t tt; int tp = 0;
+    int found = find_tile(m, z - dz, (uint32_t)tx >> dz, (uint32_t)ty >> dz, &tt, &tp);
+    /* a missing tile is drawn from its nearest ancestor: mkmap leaves out open sea that way */
+    while(!found && dz < 6 && z - dz - 1 >= m->zmin) {
+        dz++;
+        found = find_tile(m, z - dz, (uint32_t)tx >> dz, (uint32_t)ty >> dz, &tt, &tp);
+    }
+    const tindex_t *t = found ? &tt : 0;
     sc_shift = dz;
     sc_ox = (tx & ((1 << dz) - 1)) * TM_TILE * 16;
     sc_oy = (ty & ((1 << dz) - 1)) * TM_TILE * 16;
-    const tindex_t *t = find_tile(m, z - dz, (uint32_t)tx >> dz, (uint32_t)ty >> dz);
     fill_rect(LAND);
     if(m->sea_bg) {
         /* island maps: sea outside the data box (the sea polygon stops at it) */
@@ -575,7 +711,7 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
     }
     if(!t) return 0;
     if(t->len > m->blob_cap) { free(m->blob); m->blob_cap = t->len + 4096; m->blob = malloc(m->blob_cap); }
-    if(!m->blob || mf_read(m->f, t->off, m->blob, t->len)) return -1;
+    if(!m->blob || mf_read(m->part[tp].f, t->off, m->blob, t->len)) return -1;
     const uint8_t *b = m->blob;
     int nlayers = b[0] | b[1] << 8, nruns = b[2] | b[3] << 8;
     const uint8_t *lp = b + 4;
@@ -592,11 +728,12 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
     if(dz && z - dz < m->zmax) {
         int lz = z < m->zmax ? z : m->zmax, ldz = z - lz;
         if(ldz > 6) ldz = 6, lz = z - 6;
-        const tindex_t *lt = find_tile(m, lz, (uint32_t)tx >> ldz, (uint32_t)ty >> ldz);
+        tindex_t ltt; int lp = 0;
+        const tindex_t *lt = find_tile(m, lz, (uint32_t)tx >> ldz, (uint32_t)ty >> ldz, &ltt, &lp) ? &ltt : 0;
         nruns = 0;
         if(lt) {
             if(lt->len > m->lblob_cap) { free(m->lblob); m->lblob_cap = lt->len + 1024; m->lblob = malloc(m->lblob_cap); }
-            if(m->lblob && !mf_read(m->f, lt->off, m->lblob, lt->len)) {
+            if(m->lblob && !mf_read(m->part[lp].f, lt->off, m->lblob, lt->len)) {
                 const uint8_t *q = m->lblob;
                 int nl2 = q[0] | q[1] << 8;
                 nruns = q[2] | q[3] << 8;

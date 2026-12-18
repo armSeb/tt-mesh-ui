@@ -2,6 +2,17 @@
 
 # Changelog
 
+## 1.1.0 — maps of a whole country
+
+- `mkmap.py` converts a whole country (France, 4.8 GB of `.pbf`) on an ordinary PC: above 300 MB
+  the extract is cut along the tile grid and the cells are converted in parallel on every core, in
+  bounded memory (`--jobs`, `--mem`), then merged into one map without seams. A stopped run resumes.
+- Sea rebuilt from coastlines that stop at a border (a country extract), not only from islands.
+- Open sea is no longer stored at every zoom: the TomTom draws it from the zoom above.
+- The TomTom reads the tile index from the card instead of loading it (millions of tiles), and opens
+  maps split into several files above 2 GB (`france.ttm`, `france.2.ttm`...). Maps made by this
+  `mkmap.py` need 1.1.0; older maps still open.
+
 ## 1.0.0 — first public release
 
 - Interface in **English and French**: Settings › Langue · Language. A new install starts in English,

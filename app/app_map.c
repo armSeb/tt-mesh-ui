@@ -52,7 +52,10 @@ static struct { int n, done; int32_t x[8], y[8]; int bz; uint32_t total, worst, 
 static int is_ttm(const char *n)
 {
     int l = strlen(n);
-    return l > 4 && !strcmp(n + l - 4, ".ttm");
+    if(l <= 4 || strcmp(n + l - 4, ".ttm")) return 0;
+    int i = l - 5;                  /* france.2.ttm: a further part of france.ttm, opened with it */
+    while(i > 0 && n[i] >= '0' && n[i] <= '9') i--;
+    return !(i > 0 && i < l - 5 && n[i] == '.');
 }
 
 static int find_in(const char *dir)
