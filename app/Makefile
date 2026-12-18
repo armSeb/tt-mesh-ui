@@ -25,7 +25,8 @@ XMP_SRC := $(addprefix $(XMP)/src/,virtual.c format.c period.c player.c read_eve
            loaders/mod_load.c loaders/s3m_load.c loaders/it_load.c)
 LV_SRC  := $(shell find $(LVGL)/src -name '*.c')
 APP     := main.c ui.c calib.c app_gps.c app_map.c app_music.c app_energy.c app_settings.c app_mesh.c mc.c mc_crypto.c emoji.c tz.c \
-           gps.c audio.c hw.c power.c tt_util.c map_proc.c map/ttmap.c $(wildcard fonts/*.c)
+           gps.c audio.c hw.c power.c tt_util.c map_proc.c map/ttmap.c $(wildcard fonts/*.c) \
+           demo/demo.c demo/scenes.c demo/gfx.c demo/synth.c
 OBJ     := $(BUILD)/start.o $(patsubst %.c,$(BUILD)/app/%.o,$(APP)) \
            $(patsubst $(LVGL)/%.c,$(BUILD)/lvgl/%.o,$(LV_SRC)) \
            $(patsubst $(XMP)/src/%.c,$(BUILD)/xmp/%.o,$(XMP_SRC))
@@ -46,8 +47,10 @@ $(BUILD)/app/app_settings.o: ../VERSION
 
 # the map renderer uses the ARM926EJ-S's ARMv5TE instructions (faster multiplies)
 $(BUILD)/app/map/ttmap.o: CFLAGS += -march=armv5te -mtune=arm926ej-s -O3
+# so do the demo's renderer and synthesizer (inner loops: -O3, ARMv5TE)
+$(BUILD)/app/demo/%.o: CFLAGS += -march=armv5te -mtune=arm926ej-s -O3
 
-$(BUILD)/app/%.o: %.c $(wildcard *.h) $(wildcard map/*.h) lv_conf.h
+$(BUILD)/app/%.o: %.c $(wildcard *.h) $(wildcard map/*.h) $(wildcard demo/*.h) lv_conf.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

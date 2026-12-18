@@ -508,6 +508,13 @@ static void nav_cb(lv_event_t *e)
     lv_obj_delete(ov);            /* exec failed */
 }
 
+static void demo_cb(lv_event_t *e)
+{
+    (void)e;
+    extern int demo_run(void);
+    demo_run();
+}
+
 static void tile(lv_obj_t *g, const char *icon, const char *name, uint32_t color, lv_event_cb_t cb, void *ud)
 {
     lv_obj_t *t = ui_plain(g);
@@ -539,6 +546,7 @@ static void build_grid(void)
     lv_obj_set_style_pad_gap(grid, 8, 0);
     for(int i = 0; i < NAPPS; i++)
         tile(grid, apps[i]->icon, apps[i]->name, apps[i]->color, tile_cb, (void *)apps[i]);
+    tile(grid, LV_SYMBOL_VIDEO, "Démo", 0x9d3ad8, demo_cb, 0);
     if(hw_have_ttn()) tile(grid, ICON_PIN, "TomTom", 0x238636, nav_cb, 0);
 }
 
