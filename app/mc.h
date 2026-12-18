@@ -152,6 +152,7 @@ int  mc_join_channel(const char *name);          /* "#name" channel (key from th
 void mc_leave_channel(int chan);
 int  mc_conv_unread(const mc_conv_t *c);
 void mc_hist_check(void);                        /* history not read yet (card late, empty view): read it */
+void mc_resume(void);                            /* back from deep sleep: fetch the waiting messages */
 void mc_poll(void);                              /* main loop, cheap when idle */
 void mc_sim(void);                               /* simulator: canned radio */
 int  mc_sim_dev(void);                           /* simulator: radio on the pty named in /tmp/mc-sim-dev */

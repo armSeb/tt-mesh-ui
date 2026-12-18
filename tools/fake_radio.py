@@ -7,6 +7,8 @@
 Frame layouts follow MeshCore examples/companion_radio/MyMesh.cpp (v1.19).
 Each command and its answer are logged on stderr. Stops after 60 s.
 With --many N, N more messages wait in the queue and come slowly (sync view).
+With --lost T, 3 messages are queued T s in WITHOUT the MSG_WAITING push (heard while
+the TomTom slept): the app must fetch them by itself. --run S sets the run time.
 """
 import hashlib, hmac, os, struct, sys, time, select, tty
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -184,7 +186,9 @@ def handle(f):
 
 
 buf = b''
-t_end = time.time() + 60
+LOST = float(sys.argv[sys.argv.index('--lost') + 1]) if '--lost' in sys.argv else 0
+t_lost = time.time() + LOST if LOST else 0
+t_end = time.time() + (float(sys.argv[sys.argv.index('--run') + 1]) if '--run' in sys.argv else 60)
 pending_push.append(time.time() + 2.0)        # a message arrives while the app runs
 while time.time() < t_end:
     r, _, _ = select.select([M], [], [], 0.02)
@@ -208,6 +212,11 @@ while time.time() < t_end:
         else:
             send(bytes([4]) + struct.pack('<I', NOW))
             contacts_iter = None
+    if t_lost and time.time() > t_lost:
+        t_lost = 0
+        for i in range(3):
+            queue.append(chan_msg(0, 1, NOW + 10 + i, 'Dave: reçu pendant la veille n°%d' % (i + 1)))
+        log('3 messages queued silently (no MSG_WAITING push)')
     for p in list(pending_push):
         if isinstance(p, tuple) and p[0] in ('rep', 'bin'):
             if time.time() > p[1]:

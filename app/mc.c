@@ -1111,6 +1111,26 @@ static void rx_bytes(const uint8_t *b, int n)
 
 /* ------------------------------------------------------------ public */
 
+/* Back from deep sleep (or a wall-clock jump that means we were asleep).
+ * The radio kept running and queued the messages heard meanwhile, but its
+ * PUSH_MSG_WAITING was sent to a suspended UART and lost: drain its queue now,
+ * give it our time, and drop any half-read frame. */
+static uint32_t resume_at;
+void mc_resume(void)
+{
+    if(fd < 0) return;
+    rx_state = 0;
+    resume_at = tt_ms() | 1;           /* again in a few seconds: the UART can take a moment */
+    if(!mc.connected) return;          /* the DEVICE_QUERY loop reconnects and syncs */
+    if(tz_clock_valid()) {
+        uint8_t b[5]; b[0] = CMD_SET_DEVICE_TIME; wr32(b + 1, now_utc());
+        q_push(b, 5);
+    }
+    if(!mc.syncing) { mc.syncing = 1; mc.sync_n = 0; sync_notable = 0; mc.sync_since = tt_ms(); last_rx = tt_ms(); mc.gen++; }
+    q_sync_next();
+    if(!q_has(CMD_GET_BATT_AND_STORAGE)) q_cmd1(CMD_GET_BATT_AND_STORAGE);
+}
+
 void mc_refresh(void)
 {
     if(!q_has(CMD_GET_CONTACTS)) q_cmd1(CMD_GET_CONTACTS);
@@ -1591,6 +1611,16 @@ void mc_poll(void)
         rx_bytes(b, n);
     }
     if(mc.syncing && (int32_t)(now - last_rx) > 10000) { mc.syncing = 0; mc.gen++; }   /* the end of the sync was lost */
+    {   /* asleep without pm_deep_sleep() noticing: the wall clock jumped ahead of the monotonic one */
+        static int64_t w0; static uint32_t m0;
+        int64_t w = tz_now_utc();
+        if(m0 && w0 > 1700000000 && w - w0 - (int64_t)((now - m0) / 1000) > 30) mc_resume();
+        w0 = w; m0 = now | 1;
+    }
+    if(resume_at && now - resume_at > 4000) {      /* second try after waking, in case the first was lost */
+        resume_at = 0;
+        if(mc.connected) q_sync_next();
+    }
     if(mc.disc_active) disc_tick(now);
     if(mc.nb_active && (int32_t)(now - nb_until) > 0) { mc.nb_active = 0; mc.gen++; }
     {
@@ -1625,6 +1655,8 @@ void mc_poll(void)
             last_batt = now;
             if(!q_has(CMD_GET_BATT_AND_STORAGE)) q_cmd1(CMD_GET_BATT_AND_STORAGE);
             if(!tz_clock_valid()) q_cmd1(CMD_GET_DEVICE_TIME);     /* the radio may have learnt it since */
+            static int beat;
+            if(++beat >= 4 && !mc.syncing) { beat = 0; q_sync_next(); }  /* every 2 min: a lost MSG_WAITING push */
         }
         if(gps.valid && tz_clock_valid() && now - time_push > 1800000) {   /* GPS time to the radio, every 30 min */
             time_push = now;
