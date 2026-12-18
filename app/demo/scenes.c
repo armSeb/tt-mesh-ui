@@ -631,9 +631,8 @@ static void sc_objects(void)
 
 /* ---- 4: radio waves (breakdown) ---------------------------------- */
 static const char *scroll_txt =
-    "BIENVENUE DANS MAILLAGE ...   UNE DEMO ECRITE POUR LE TOMTOM ONE, EN C, SANS FPU ET SANS GPU : "
-    "LA 3D, LES TEXTURES ET MEME LA MUSIQUE SONT CALCULEES EN DIRECT PAR UN ARM9 A 266 MHZ ...   "
-    "LES ONDES LORA VOYAGENT DE NOEUD EN NOEUD, LE MAILLAGE S'ETEND ...   ";
+    "BIENVENUE DANS MAILLAGE ...   UNE DEMO POUR TOMTOM ONE, EN C ET SANS FPU ...   "
+    "TOUT EST CALCULE EN DIRECT, MEME LA MUSIQUE ...   BONNE ECOUTE !";
 
 static void sc_waves(void)
 {
@@ -672,7 +671,7 @@ static void sc_waves(void)
     int size = H * 16 / 70;                                  /* 1/16 px per font unit */
     int cw = 6 * size;                                       /* char width, 1/16 px */
     int len = text_width(scroll_txt) * size;
-    int x0 = W * 16 - (t * size / 90) % (len + W * 16);
+    int x0 = W * 16 - (int)((int64_t)t * (len + W * 16) / (SONG_SECT_MS - 1000));   /* the whole text in the section */
     /* draw char by char with a wave */
     const char *s = scroll_txt;
     char one[4];
@@ -1004,8 +1003,8 @@ static void sc_finale(void)
 
 /* ---- 10: outro --------------------------------------------------- */
 static const char *const greets[8] = {
-    "MAILLAGE", "UNE DEMO TOMTOM ONE", "TOUT EST CALCULÉ EN DIRECT", "ARM9  SANS FPU  SANS GPU",
-    "SALUTATIONS À", "MESHCORE  LVGL  OPENTOM", "FARBRAUSCH ET LA DEMOSCENE", "TT-MESH-UI  2026",
+    "MAILLAGE", "UNE PETITE DEMO", "CODE ET MUSIQUE MAISON", "TOUT EST CALCULÉ EN DIRECT",
+    "SANS FPU NI GPU", "MERCI D'AVOIR REGARDÉ", "À BIENTÔT SUR LE MAILLAGE", "TT-MESH-UI  2026",
 };
 
 static void sc_outro(void)
