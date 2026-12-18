@@ -392,6 +392,7 @@ int main(int argc, char **argv)
     if(argc > 2 && !strcmp(argv[1], "--lang")) {
         force_lang = !strcmp(argv[2], "fr") ? LANG_FR : LANG_EN;
         argv[2] = argv[0]; argv += 2; argc -= 2;
+        settings.lang = force_lang;                      /* also for the tools below (--demo-shot) */
     }
 
     if(argc > 2 && !strcmp(argv[1], "--ttbl-sec0"))     /* --ttbl-sec0 ttsystem > initramfs.gz */

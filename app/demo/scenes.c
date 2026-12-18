@@ -13,6 +13,8 @@
 #include <string.h>
 #include <math.h>
 
+int demo_en;                    /* see demo.h */
+
 static song_pos_t sp;
 static int T, TL;                    /* global and section time, ms */
 static int kick_env, snare_env;      /* 0..256, decaying after each hit */
@@ -378,13 +380,13 @@ static void sc_intro(void)
     mat_t m; mat_rot(&m, 0, 0, t / 40);
     draw_stars(40 + t / 300, 120, &m);
 
-    /* "TT-MESH-UI" then "PRÉSENTE" */
+    /* "TT-MESH-UI" then "PRÉSENTE" / "PRESENTS" */
     int a = 0;
     if(t > 1500 && t < 7500) a = t < 3000 ? (t - 1500) * 220 / 1500 : t > 6000 ? (7500 - t) * 220 / 1500 : 220;
     if(a > 0) text3d("TT-MESH-UI", 4200, 0, (t - 4500) / 30, 0, 6000, a, 1);
     a = 0;
     if(t > 8000 && t < 14500) a = t < 9500 ? (t - 8000) * 220 / 1500 : t > 13000 ? (14500 - t) * 220 / 1500 : 220;
-    if(a > 0) text3d("PRÉSENTE", 3400, (t - 11000) / 40, 0, 0, 6000, a, 1);
+    if(a > 0) text3d(demo_en ? "PRESENTS" : "PRÉSENTE", 3400, (t - 11000) / 40, 0, 0, 6000, a, 1);
 
     /* the title converges from a cloud of nodes */
     if(t > 15360) {
@@ -630,9 +632,13 @@ static void sc_objects(void)
 }
 
 /* ---- 4: radio waves (breakdown) ---------------------------------- */
-static const char *scroll_txt =
+static const char *scroll_fr =
     "BIENVENUE DANS MAILLAGE ...   UNE DEMO POUR TOMTOM ONE, EN C ET SANS FPU ...   "
     "TOUT EST CALCULE EN DIRECT, MEME LA MUSIQUE ...   BONNE ECOUTE !";
+static const char *scroll_en =
+    "WELCOME TO MAILLAGE ...   A DEMO FOR THE TOMTOM ONE, IN C AND WITHOUT FPU ...   "
+    "EVERYTHING IS COMPUTED LIVE, EVEN THE MUSIC ...   ENJOY !";
+#define scroll_txt (demo_en ? scroll_en : scroll_fr)
 
 static void sc_waves(void)
 {
@@ -1002,10 +1008,15 @@ static void sc_finale(void)
 }
 
 /* ---- 10: outro --------------------------------------------------- */
-static const char *const greets[8] = {
+static const char *const greets_fr[8] = {
     "MAILLAGE", "UNE PETITE DEMO", "CODE ET MUSIQUE MAISON", "TOUT EST CALCULÉ EN DIRECT",
     "SANS FPU NI GPU", "MERCI D'AVOIR REGARDÉ", "À BIENTÔT SUR LE MAILLAGE", "TT-MESH-UI  2026",
 };
+static const char *const greets_en[8] = {
+    "MAILLAGE", "A LITTLE DEMO", "HOME-MADE CODE AND MUSIC", "EVERYTHING COMPUTED LIVE",
+    "NO FPU, NO GPU", "THANKS FOR WATCHING", "SEE YOU ON THE MESH", "TT-MESH-UI  2026",
+};
+#define greets (demo_en ? greets_en : greets_fr)
 
 static void sc_outro(void)
 {
