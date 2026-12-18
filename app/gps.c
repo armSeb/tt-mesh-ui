@@ -8,6 +8,7 @@
  * send the documented SiRF "Switch To NMEA Protocol" message (MID 129, 4800 baud).
  */
 #include "gps.h"
+#include "i18n.h"
 #include "hw.h"
 #include "tz.h"
 #include "tt_sys.h"
@@ -93,16 +94,16 @@ void gps_init(void)
         fd = tt_open(GL_PIPE, TT_O_RDWR | TT_O_NONBLOCK);
         gps.port_open = fd >= 0;
         gl_retry = tt_ms();
-        sprintf(gps.status, fd >= 0 ? "Global Locate : attente de %s…" : "Global Locate : %s absent", gl_name);
+        sprintf(gps.status, fd >= 0 ? TR(TR("Global Locate : attente de %s…", "Global Locate: waiting for %s…"), "Global Locate: waiting for %s…") : TR("Global Locate : %s absent", "Global Locate: no %s"), gl_name);
         return;
     }
     strcpy(gps.dev, "/dev/");
     strncat(gps.dev, dev[0] == '/' ? dev + 5 : dev, sizeof(gps.dev) - 6);
     fd = tt_open(gps.dev, TT_O_RDWR | TT_O_NOCTTY | TT_O_NONBLOCK);
-    if(fd < 0) { strcpy(gps.status, "port GPS introuvable"); return; }
+    if(fd < 0) { strcpy(gps.status, TR("port GPS introuvable", "GPS port not found")); return; }
     gps.port_open = 1;
     set_baud(0);
-    strcpy(gps.status, "recherche du flux NMEA…");
+    strcpy(gps.status, TR("recherche du flux NMEA…", "looking for the NMEA stream…"));
 }
 
 static void send_sirf_to_nmea(void)
@@ -298,23 +299,23 @@ static void gl_poll(void)
     while((r = tt_read(fd, buf, sizeof(buf))) > 0) gps_feed(buf, r);
     if(gps.nmea_ok && now - gps.last_sentence_ms > 5000) gps.nmea_ok = 0;
     if(gps.nmea_ok) {
-        if(gps.valid) strcpy(gps.status, gps.fix_mode == 3 ? "position 3D (GL)" : "position 2D (GL)");
-        else strcpy(gps.status, "GL : recherche des satellites…");
+        if(gps.valid) strcpy(gps.status, gps.fix_mode == 3 ? TR("position 3D (GL)", "3D position (GL)") : TR("position 2D (GL)", "2D position (GL)"));
+        else strcpy(gps.status, TR("GL : recherche des satellites…", "GL: searching for satellites…"));
     } else {
         /* NMEA stopped after it had flowed: the daemon died (rc restarts it,
          * see /tmp/gl.restarts) or it paused; else show the last line of the
          * boot-time log written by /etc/rc */
         static uint32_t last_log;
         if(gps.sentences) {
-            sprintf(gps.status, "GL : plus de trames depuis %u s (%s)",
+            sprintf(gps.status, TR("GL : plus de trames depuis %u s (%s)", "GL: no sentence for %u s (%s)"),
                     (unsigned)((now - gps.last_sentence_ms) / 1000), gl_name);
         } else if(now - last_log > 2000) {
             char buf[512];
             last_log = now;
             if(tt_read_file(APP_DIR "/gl.log", buf, sizeof(buf)) > 0) {
                 char *l = strrchr(buf, '\n');
-                snprintf(gps.status, sizeof(gps.status), "GL : %s", l ? l + 1 : buf);
-            } else sprintf(gps.status, "Global Locate : attente de %s…", gl_name);
+                snprintf(gps.status, sizeof(gps.status), TR("GL : %s", "GL: %s"), l ? l + 1 : buf);
+            } else sprintf(gps.status, TR("Global Locate : attente de %s…", "Global Locate: waiting for %s…"), gl_name);
         }
     }
 }
@@ -349,10 +350,10 @@ void gps_set_enabled(int on)
         gps.valid = gps.nmea_ok = 0;
         gps.sats_used = gps.sats_view = 0;
         memset(gps.sats, 0, sizeof(gps.sats));
-        strcpy(gps.status, "GPS désactivé");
+        strcpy(gps.status, TR("GPS désactivé", "GPS off"));
     } else {
         if(!gl_mode) { fd = -1; gps_init(); }
-        else sprintf(gps.status, "Global Locate : démarrage de %s…", gl_name);
+        else sprintf(gps.status, TR("Global Locate : démarrage de %s…", "Global Locate: starting %s…"), gl_name);
     }
 }
 
@@ -372,8 +373,8 @@ void gps_poll(void)
     if(gps.nmea_ok && now - gps.last_sentence_ms > 5000) gps.nmea_ok = 0;
 
     if(gps.nmea_ok) {
-        if(gps.valid) strcpy(gps.status, gps.fix_mode == 3 ? "position 3D" : "position 2D");
-        else strcpy(gps.status, "recherche des satellites…");
+        if(gps.valid) strcpy(gps.status, gps.fix_mode == 3 ? TR("position 3D", "3D position") : TR("position 2D", "2D position"));
+        else strcpy(gps.status, TR("recherche des satellites…", "searching for satellites…"));
         return;
     }
     if(now - rate_since < 2500) return;
@@ -383,7 +384,7 @@ void gps_poll(void)
         send_sirf_to_nmea();
         tt_sleep_ms(100);
         set_baud(0);
-        strcpy(gps.status, "SiRF binaire → passage en NMEA");
+        strcpy(gps.status, TR("SiRF binaire → passage en NMEA", "SiRF binary → switching to NMEA"));
         return;
     }
     set_baud((rate_idx + 1) % NRATES);   /* try the next rate */

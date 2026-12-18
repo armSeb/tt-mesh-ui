@@ -17,6 +17,7 @@
 #include "../tt_sys.h"
 #include "../gps.h"
 #include "../mc.h"
+#include "../i18n.h"
 #include "lvgl.h"
 #include <string.h>
 #include <stdio.h>
@@ -53,6 +54,7 @@ int demo_run(void)
     uint8_t *fb;
     int w, h, stride, bpp, bgr;
     if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || (w & 3)) return -1;
+    demo_en = !LANG_IS_FR;
     for(int y = 0; y < h; y++) memset(fb + y * stride, 0, w * bpp / 8);
 
     uint32_t t0 = tt_ms();
@@ -85,7 +87,7 @@ int demo_run(void)
         int bright, flash;
         demo_frame(t, &bright, &flash);
         if(now < overlay_until) {
-            snprintf(msg, sizeof(msg), "%d IMAGES/S - TOUCHER POUR QUITTER", fps);
+            snprintf(msg, sizeof(msg), TR("%d IMAGES/S - TOUCHER POUR QUITTER", "%d FPS - TOUCH TO QUIT"), fps);
             int size = W * 16 / (text_width(msg) + 8);
             text_draw(msg, 4 * size, (H - 12) * 16 - 6 * size, size, 255, 0);
         }
@@ -129,6 +131,7 @@ int demo_shot(int t)
     uint8_t *fb;
     int w, h, stride, bpp, bgr, bright, flash;
     static uint16_t pal[256];
+    demo_en = !LANG_IS_FR;
     if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || demo_init(w, h) < 0) return 1;
     for(int k = 12; k >= 0; k--) demo_frame(t - k * 40, &bright, &flash);
     pal_to565(pal, bright, flash, bgr);

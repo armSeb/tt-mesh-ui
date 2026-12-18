@@ -11,7 +11,7 @@ typedef struct {
 } tz_tm_t;
 
 int  tz_count(void);
-const char *tz_name(int i);      /* "Paris, Bruxelles (UTC+1)" */
+const char *tz_name(int i);      /* "Paris, Brussels, Berlin (UTC+1)" */
 const char *tz_options(void);    /* names joined by '\n', for a dropdown */
 int  tz_has_dst(int i);
 
@@ -21,7 +21,9 @@ void tz_localtime(int64_t utc, tz_tm_t *t);   /* uses settings.tz / tz_auto_dst 
 void tz_utc_to_tm(int64_t t, tz_tm_t *o);
 int64_t tz_tm_to_utc(int y, int mon, int d, int hh, int mm, int ss);
 
-const char *tz_wday_fr(int w);
-const char *tz_month_fr(int m);  /* 1..12 */
+const char *tz_wday(int w);      /* in the UI language */
+const char *tz_month(int m);     /* 1..12 */
+char *tz_date_long(char *b, int wday, int day, int mon);   /* "Thursday 18 December" */
+char *tz_date_short(char *b, int day, int mon, int year);  /* "2026-12-18" / "18/12/2026" */
 
 #endif

@@ -1,4 +1,4 @@
-# tt-mesh-ui : builds a complete TomTom ONE ttsystem from source
+# tt-mesh-ui : builds a complete TomTom ONE / XL ttsystem from source (GPL-2.0-or-later, see LICENSE)
 #
 #   make                         -> out/ttsystem   (kernel + busybox + tt-mesh-ui + rootfs, signed)
 #   make install DEST=/media/... -> copy to the mounted TomTom (backs up the old ttsystem)
@@ -91,10 +91,11 @@ $(OUT)/ttsystem: $(BUILD)/initramfs.cpio.gz $(ZIMAGE) $(MKTT)
 	@ls -l $(OUT)/ttsystem $(OUT)/ttn
 	@echo "== $(OUT)/ttsystem ready, tt-mesh-ui $(VERSION) ($(OUT)/ttn = the UI alone, to run it from an official ttsystem)"
 
-# release archive: ttsystem + ttn + README, for GitHub releases
+# release archive: ttsystem + ttn + readme, changelog and licences, for GitHub releases
+DOCS     := README.md README.fr.md CHANGELOG.md CHANGELOG.fr.md LICENSE THIRD_PARTY.md THIRD_PARTY.fr.md
 release: $(OUT)/ttsystem
 	rm -rf $(OUT)/tt-mesh-ui-$(VERSION) && mkdir -p $(OUT)/tt-mesh-ui-$(VERSION)
-	cp $(OUT)/ttsystem $(OUT)/ttn README.md $(OUT)/tt-mesh-ui-$(VERSION)/
+	cp $(OUT)/ttsystem $(OUT)/ttn $(DOCS) $(OUT)/tt-mesh-ui-$(VERSION)/
 	cd $(OUT) && zip -qr tt-mesh-ui-$(VERSION).zip tt-mesh-ui-$(VERSION) && sha256sum ttsystem tt-mesh-ui-$(VERSION).zip > SHA256SUMS
 
 # -------------------------------------------------------------------- maps

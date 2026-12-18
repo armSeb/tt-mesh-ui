@@ -120,11 +120,11 @@ static void energy_build(lv_obj_t *p)
     ser_i = lv_chart_add_series(e_chart, COL_WARN, LV_CHART_AXIS_SECONDARY_Y);
     lv_chart_set_all_value(e_chart, ser_v, LV_CHART_POINT_NONE);
     lv_chart_set_all_value(e_chart, ser_i, LV_CHART_POINT_NONE);
-    lv_obj_t *lg = ui_label(p, &tt_font_12, COL_OK, "— tension 3,4…4,25 V");
+    lv_obj_t *lg = ui_label(p, &tt_font_12, COL_OK, TR("— tension 3,4…4,25 V", "— voltage 3.4…4.25 V"));
     lv_obj_align(lg, LV_ALIGN_TOP_LEFT, 12, 102);
-    lg = ui_label(p, &tt_font_12, COL_WARN, "— charge (mA)");
+    lg = ui_label(p, &tt_font_12, COL_WARN, TR("— charge (mA)", "— charge (mA)"));
     lv_obj_align(lg, LV_ALIGN_TOP_LEFT, 150 + DW / 2, 102);
-    lg = ui_label(p, &tt_font_12, COL_DIM, "1 heure");
+    lg = ui_label(p, &tt_font_12, COL_DIM, TR("1 heure", "1 hour"));
     lv_obj_align(lg, LV_ALIGN_TOP_RIGHT, -12, 102);
 }
 
@@ -144,45 +144,45 @@ static void energy_show(void)
 static void energy_tick(void)
 {
     battery_t b;
-    if(hw_battery(&b) < 0) { lv_label_set_text(e_rows[0], "Batterie : pilote absent"); return; }
+    if(hw_battery(&b) < 0) { lv_label_set_text(e_rows[0], TR("Batterie : pilote absent", "Battery: no driver")); return; }
     lv_arc_set_value(e_arc, b.pct);
     lv_color_t c = b.charge ? COL_OK : b.pct < 15 ? COL_BAD : b.pct < 30 ? COL_WARN : COL_ACCENT;
     lv_obj_set_style_arc_color(e_arc, c, LV_PART_INDICATOR);
     lv_label_set_text_fmt(e_pct, "%d %%", b.pct);
     lv_obj_align_to(e_pct, e_arc, LV_ALIGN_CENTER, 0, -4);
-    lv_label_set_text(e_state, b.charge == 2 ? LV_SYMBOL_CHARGE " en charge" : b.charge == 1 ? ICON_PLUG " chargée" : "sur batterie");
+    lv_label_set_text(e_state, b.charge == 2 ? TR(LV_SYMBOL_CHARGE " en charge", LV_SYMBOL_CHARGE " charging") : b.charge == 1 ? TR(ICON_PLUG " chargée", ICON_PLUG " charged") : TR("sur batterie", "on battery"));
 
-    lv_label_set_text_fmt(e_rows[0], "%d,%02d V · %s", b.mv / 1000, b.mv % 1000 / 10,
-                          b.charge == 2 ? "en charge" : b.charge == 1 ? "secteur / USB" : "sur batterie");
+    lv_label_set_text_fmt(e_rows[0], TR("%d,%02d V · %s", "%d.%02d V · %s"), b.mv / 1000, b.mv % 1000 / 10,
+                          b.charge == 2 ? TR("en charge", "charging") : b.charge == 1 ? TR("secteur / USB", "mains / USB") : TR("sur batterie", "on battery"));
     int rem = b.pct * BAT_MAH / 100, mins = 0;
     if(b.charge == 2) {
-        if(b.chg_ma >= 0) lv_label_set_text_fmt(e_rows[1], "Courant de charge : %d mA", b.chg_ma);
-        else lv_label_set_text(e_rows[1], "Courant de charge : inconnu");
+        if(b.chg_ma >= 0) lv_label_set_text_fmt(e_rows[1], TR("Courant de charge : %d mA", "Charge current: %d mA"), b.chg_ma);
+        else lv_label_set_text(e_rows[1], TR("Courant de charge : inconnu", "Charge current: unknown"));
         if(b.chg_ma > 20)
-            lv_label_set_text_fmt(e_rows[3], "Pleine dans ≈ %d h %02d", (BAT_MAH - rem) * 60 / b.chg_ma / 60,
+            lv_label_set_text_fmt(e_rows[3], TR("Pleine dans ≈ %d h %02d", "Full in ≈ %d h %02d"), (BAT_MAH - rem) * 60 / b.chg_ma / 60,
                                   (BAT_MAH - rem) * 60 / b.chg_ma % 60);
-        else lv_label_set_text(e_rows[3], "Charge en cours");
+        else lv_label_set_text(e_rows[3], TR("Charge en cours", "Charging"));
     } else if(b.charge == 1) {
-        lv_label_set_text(e_rows[1], "Charge terminée, alimentation externe");
+        lv_label_set_text(e_rows[1], TR("Charge terminée, alimentation externe", "Charged, external power"));
         lv_label_set_text(e_rows[3], "");
     } else {
         int ma = est_discharge(&mins);
         if(ma >= 0) {
-            lv_label_set_text_fmt(e_rows[1], "Consommation ≈ %d mA (sur %d min)", ma, mins);
-            if(ma > 5) lv_label_set_text_fmt(e_rows[3], "Autonomie ≈ %d h %02d", rem * 60 / ma / 60, rem * 60 / ma % 60);
-            else lv_label_set_text(e_rows[3], "Autonomie : plusieurs jours");
+            lv_label_set_text_fmt(e_rows[1], TR("Consommation ≈ %d mA (sur %d min)", "Draw ≈ %d mA (over %d min)"), ma, mins);
+            if(ma > 5) lv_label_set_text_fmt(e_rows[3], TR("Autonomie ≈ %d h %02d", "Runtime ≈ %d h %02d"), rem * 60 / ma / 60, rem * 60 / ma % 60);
+            else lv_label_set_text(e_rows[3], TR("Autonomie : plusieurs jours", "Runtime: several days"));
         } else {
-            lv_label_set_text(e_rows[1], "Consommation : estimation après 12 min");
-            lv_label_set_text(e_rows[3], "Autonomie : en cours d'estimation");
+            lv_label_set_text(e_rows[1], TR("Consommation : estimation après 12 min", "Draw: estimated after 12 min"));
+            lv_label_set_text(e_rows[3], TR("Autonomie : en cours d'estimation", "Runtime: estimating"));
         }
     }
-    lv_label_set_text_fmt(e_rows[2], "Capacité ≈ %d / %d mAh", rem, BAT_MAH);
+    lv_label_set_text_fmt(e_rows[2], TR("Capacité ≈ %d / %d mAh", "Capacity ≈ %d / %d mAh"), rem, BAT_MAH);
     int mhz = pm_cpu_mhz();
     char cpu[32];
     if(mhz > 0) snprintf(cpu, sizeof(cpu), "%d MHz (%s)", mhz, pm_governor());
-    else strcpy(cpu, "fréquence fixe");
-    lv_label_set_text_fmt(e_rows[4], "CPU %s · écran %d %%%s", cpu, settings.backlight,
+    else strcpy(cpu, TR("fréquence fixe", "fixed frequency"));
+    lv_label_set_text_fmt(e_rows[4], TR("CPU %s · écran %d %%%s", "CPU %s · screen %d %%%s"), cpu, settings.backlight,
                           audio && audio->state == AUD_PLAYING ? " · audio" : "");
 }
 
-const app_t app_energy = { LV_SYMBOL_CHARGE, "Énergie", 0xbf8700, energy_build, energy_tick, energy_show };
+const app_t app_energy = { LV_SYMBOL_CHARGE, "Énergie", "Energy", 0xbf8700, energy_build, energy_tick, energy_show };

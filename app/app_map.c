@@ -298,7 +298,7 @@ static void view_draw(lv_event_t *e)
 static void bench_done(void)
 {
     int n = bench.n;
-    lv_label_set_text_fmt(m_bench, "z%d : %d tuiles en %u ms\nmoyenne %u ms, pire %u ms\n%u arêtes",
+    lv_label_set_text_fmt(m_bench, TR("z%d : %d tuiles en %u ms\nmoyenne %u ms, pire %u ms\n%u arêtes", "z%d: %d tiles in %u ms\nmean %u ms, worst %u ms\n%u edges"),
                           bench.bz, n, (unsigned)bench.total, (unsigned)(n ? bench.total / n : 0),
                           (unsigned)bench.worst, (unsigned)bench.edges);
     lv_obj_remove_flag(m_bench, LV_OBJ_FLAG_HIDDEN);
@@ -413,7 +413,7 @@ static void bench_cb(lv_event_t *e)
     for(int32_t ty = v.y0; ty <= v.y1; ty++)
         for(int32_t tx = v.x0; tx <= v.x1; tx++)
             if(tx >= 0 && ty >= 0 && bench.n < 8) { bench.x[bench.n] = tx; bench.y[bench.n] = ty; bench.n++; }
-    lv_label_set_text(m_bench, "mesure…");
+    lv_label_set_text(m_bench, TR("mesure…", "measuring…"));
     lv_obj_remove_flag(m_bench, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -481,7 +481,7 @@ static void map_build(lv_obj_t *p)
 
     m_zoom = ui_label(p, &tt_font_12, lv_color_hex(0x333333), "");
     lv_obj_align(m_zoom, LV_ALIGN_BOTTOM_LEFT, 6, -22);
-    lv_obj_t *attr = ui_label(p, &tt_font_12, lv_color_hex(0x333333), "© contributeurs OpenStreetMap");
+    lv_obj_t *attr = ui_label(p, &tt_font_12, lv_color_hex(0x333333), TR("© contributeurs OpenStreetMap", "© OpenStreetMap contributors"));
     lv_obj_set_style_bg_color(attr, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(attr, LV_OPA_70, 0);
     lv_obj_set_style_pad_hor(attr, 3, 0);
@@ -513,8 +513,10 @@ static void map_show(void)
 {
     open_map();
     if(!have_map) {
-        lv_label_set_text(m_msg, LV_SYMBOL_WARNING "  Aucune carte\n\nCopiez un fichier .ttm (fait avec "
-                                 "tools/mkmap) dans tt-mesh-ui/maps ou à la racine de la carte SD.");
+        lv_label_set_text(m_msg, TR(LV_SYMBOL_WARNING "  Aucune carte\n\nCopiez un fichier .ttm (fait avec "
+                                    "tools/mkmap) dans tt-mesh-ui/maps ou à la racine de la carte SD.",
+                                    LV_SYMBOL_WARNING "  No map\n\nCopy a .ttm file (made with "
+                                    "tools/mkmap) to tt-mesh-ui/maps or to the root of the SD card."));
         lv_obj_remove_flag(m_msg, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -534,4 +536,4 @@ static void map_tick(void)
     if(gps.valid) lv_obj_invalidate(m_view);      /* position marker */
 }
 
-const app_t app_map = { ICON_GLOBE, "Carte", 0x0e7490, map_build, map_tick, map_show };
+const app_t app_map = { ICON_GLOBE, "Carte", "Map", 0x0e7490, map_build, map_tick, map_show };

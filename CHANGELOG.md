@@ -1,0 +1,47 @@
+**English** · [Français](CHANGELOG.fr.md)
+
+# Changelog
+
+## 1.0.0 — first public release
+
+- Interface in **English and French**: Settings › Langue · Language. A new install starts in English,
+  an existing configuration stays in French. Dates, numbers, compass points, quick messages and the
+  keyboard (QWERTY / AZERTY) follow the language.
+- "MAILLAGE" demoscene-style demo (app grid).
+- Bilingual documentation, `CLAUDE.md`, licence (GPL v2 or later) and list of third-party components.
+
+## 0.9.x — MeshCore complete
+
+- 0.9.10 / 0.9.9: "MAILLAGE" demo (3D, home-made synth, 5 min 42).
+- 0.9.8: messages the radio received during deep sleep are fetched on wake-up.
+- 0.9.7: repeaters in range (zero-hop discovery), list ordering, quick search.
+- 0.9.3 to 0.9.6: per-channel region, region of received messages, region discovery from repeaters
+  reachable directly, join / leave a #hashtag channel, 6000-message history, "new messages" line,
+  visible sync, unread counts kept across restarts.
+- 0.9.2: full BusyBox (346 applets).
+- 0.9.1: colour Twemoji emoji (flags, ZWJ sequences, keycaps), quick messages.
+- 0.9.0: Radio tab, AZERTY keyboard with long-press accents, channel message repeats, regions,
+  lighter palette.
+
+## 0.8.x — MeshCore app
+
+- 0.8.4: MeshCore history kept across restarts.
+- 0.8.3: touchscreen calibration kept in the flash.
+- 0.8.2: MeshCore path length with 2- or 3-byte hashes.
+- 0.8.1: colour emoji, replies, sound, private message retries, Radio page, time from the radio.
+- 0.8.0: MeshCore app, companion radio on UART0 (`/dev/ttySAC0`).
+
+## 0.7.x — TomTom XL IQ Routes
+
+- 0.7.5: touchscreen calibration in Settings › Display.
+- 0.7.4: BCM4750 GPS week rollover, glgps restart log.
+- 0.7.1 to 0.7.3: touchscreen, backlight and screen wake-up on the 480×272 panel.
+- 0.7.0: XL support (Livorno, 480×272, glgps GPS, kernel-first images).
+
+## 0.6.x — first versions
+
+- 0.6.8: street names on light maps.
+- 0.6.7: silent kernel decompressor, UART0 left free for MeshCore.
+- 0.6.4 / 0.6.3: USB network by default, headless operation, sturdier settings save.
+- 0.6.2: map rendered in a separate process, 32-tile cache, zoom previews.
+- 0.6.1: free system UI for the TomTom ONE (CORK), built from source.

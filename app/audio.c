@@ -240,7 +240,7 @@ static int dsp_open(void)
 {
     if(dsp_fd >= 0) return 0;
     dsp_fd = tt_open("/dev/dsp", TT_O_WRONLY);
-    if(dsp_fd < 0) { strcpy(audio->err, "impossible d'ouvrir /dev/dsp"); return -1; }
+    if(dsp_fd < 0) { strcpy(audio->err, "cannot open /dev/dsp"); return -1; }
     int rate = RATE_WANTED, ch = 0, fmt = 0x10 /* AFMT_S16_LE */;
     tt_ioctl(dsp_fd, SNDCTL_DSP_SETFMT, (long)&fmt);
     tt_ioctl(dsp_fd, SNDCTL_DSP_SPEED, (long)&rate);
@@ -336,7 +336,7 @@ static int load_module(const char *path)
     audio->err[0] = 0;
     mod_mem = load_file(path, &size);
     if(!mod_mem || xmp_load_module_from_memory(ctx, mod_mem, size) < 0) {
-        strcpy(audio->err, mod_mem ? "format non reconnu" : "lecture du fichier impossible");
+        strcpy(audio->err, mod_mem ? "unknown format" : "cannot read the file");
         free(mod_mem); mod_mem = 0;
         return -1;
     }
@@ -433,7 +433,7 @@ void audio_main(void)
             }
             push_vis(ctx, buf, ch, tt_ms() + dsp_delay_ms());
             if(write_all(dsp_fd, buf, bytes) < 0) {
-                strcpy(audio->err, "erreur d'écriture /dev/dsp");
+                strcpy(audio->err, "/dev/dsp write error");
                 audio->state = AUD_ERROR;
             }
         } else {

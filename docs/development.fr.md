@@ -1,0 +1,153 @@
+[English](development.md) · **Français**
+
+# Développement
+
+Comment le projet est construit, comment le tester sans appareil, et ce qu'il faut savoir avant de
+modifier l'interface. Les règles courtes sont dans [CLAUDE.md](../CLAUDE.md).
+
+## Arborescence
+
+```
+Makefile            make (ttsystem), make release, make map PBF=..., make maprender, make install DEST=
+VERSION             version affichée dans À propos, montée à chaque livraison
+scripts/fetch.sh    sources épinglées (noyau, BusyBox, LVGL, libxmp, toolchain TomTom)
+patches/kernel/     0001 bouton On/Off, 0002 décompresseur muet (UART0 libre),
+                    0003 tactile des écrans 480×272, 0004 rétroéclairage du XL après une veille
+patches/busybox/    BusyBox 1.22.1 avec les en-têtes du noyau 2.6.13
+config/             configs noyau et BusyBox, nœuds /dev
+rootfs/etc/rc       démarrage : réseau USB, SD en tâche de fond, extraction du démon GPS, boucle de l'UI
+app/                interface (binaire statique arm-none-eabi, newlib, appels système OABI maison)
+  main.c            framebuffer, tactile, boucle ; options --sim, --lang, --render, --map-bench, --ttbl-sec0
+  ui.c              barre d'état, bureau, grille, pile de vues, réglages rapides, menu Alimentation
+  i18n.h            TR("français", "English") : toutes les chaînes affichées
+  app_*.c           applis : mesh (MeshCore), map, gps (+ satellites), music, energy, settings
+  mc.c mc_crypto.c  protocole compagnon MeshCore, historique, régions ; SHA-256, AES, HMAC
+  emoji.c           Twemoji : séquences → glyphes, décompression à la demande
+  map_proc.c        processus de rendu des tuiles (cache partagé de 32 tuiles)
+  map/ttmap.c       moteur de rendu vectoriel (entiers, anticrénelé), le même que sur PC
+  demo/             démo « MAILLAGE » : gfx.c (rendu 8 bits), scenes.c, synth.c + song.h, demo.c
+  hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
+  fonts/            polices générées (tools/mkfonts.sh, tools/mkemoji.py)
+meshcore/           patch du firmware compagnon (UART matériel)
+tools/              mkttimage (signature TTBL), mkinitramfs.py, ttsystem_extract.py, mkfonts.sh,
+                    mkemoji.py, shot.py, fake_radio.py, mkmap/ (cartes)
+docker/             environnement de compilation reproductible
+.github/workflows/  compilation à chaque push, release sur tag vX.Y.Z
+```
+
+## L'interface
+
+- Binaire **statique** compilé avec un gcc moderne (`arm-none-eabi`, newlib) pour un noyau 2.6.13 en
+  **OABI** : pas de libc à l'exécution, les appels système passent par `app/tt_sys.h`
+  (`swi 0x900000+NR`). La glibc de la toolchain TomTom ne sert qu'à BusyBox.
+- Taille de l'écran lue sur `/dev/fb` : `SCR_W/SCR_H` sont des variables. Les mises en page sont
+  pensées pour 320×240 et grandissent de `DW/DH` (480×272 sur le XL).
+- Vues empilées : bureau → grille → appli → sous-pages (`ui_push_page`). Une appli construit sa page
+  à la première ouverture (démarrage rapide). `tick` est appelé toutes les 500 ms tant qu'elle est visible.
+- Trois processus : l'UI, l'audio (forké tôt, priorité -10, possède `/dev/dsp`) et le rendu de carte
+  (nice 5, cache de 32 tuiles en mmap partagé). Si un fork échoue, le travail se fait sur place.
+- Pièges LVGL : un enfant cliquable capte l'appui (`ui_plain()` crée des objets non cliquables) ;
+  le texte venant du réseau passe par `emoji_label_set_text()`.
+- Ne jamais écrire sur **stdout** (c'est la sortie de `--ttbl-sec0`) : `tt_puts` écrit sur stderr,
+  qui finit dans `/tmp/tt-mesh-ui.log`.
+- Extinction = `mem` dans `/sys/power/state`, redémarrage = `standby` (`reboot(2)` laisse l'appareil
+  sans vie).
+
+## Langues
+
+Chaque chaîne affichée est écrite dans les deux langues : `TR("Paramètres", "Settings")`
+(`app/i18n.h`, français d'abord). `TR()` choisit à l'exécution selon `settings.lang` ; dans un
+initialiseur statique, garder deux colonnes (`tz.c`, `app_t.name/name_en`) ou deux tableaux
+(claviers, messages rapides). Les nombres suivent la langue (virgule décimale en français), les dates
+aussi (`tz_date_long`, `tz_date_short`). Changer de langue relance l'interface (`hw_restart_ui`) : les
+pages n'ont jamais à être reconstruites. Le processus audio est forké avant la lecture des réglages :
+il rend ses erreurs en anglais, traduites par l'appli Musique.
+
+Ajouter une langue : remplacer `TR(fr, en)` par une table indexée par `settings.lang` (ou une macro à
+N arguments), ajouter la clé dans `hw.c` (`lang=`) et une ligne dans Paramètres › Langue.
+
+## Simulateur (qemu-arm)
+
+    sudo apt install qemu-user
+    head -c 153600 /dev/zero > fb.raw          # 320*240*2 = ONE ; 480*272*2 = 261120 = XL
+    qemu-arm build/app/tt-mesh-ui --lang fr --sim fb.raw <vue> [module.xm] [vis]
+    python3 tools/shot.py fb.raw capture.png
+
+Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
+8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 date et heure, 14 carte,
+15 calibration, 16-40 MeshCore (17 contacts, 18 relais, 20 clavier, 23 onglet Radio, 24 fiche d'un
+nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 33 synchro, 38 recherche),
+41 langue. `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+
+La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
+
+    python3 tools/fake_radio.py &             # écrit le pty dans /tmp/mc-sim-dev
+    qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
+
+`fake_radio.py --many N` (synchro lente), `--lost T` (messages reçus pendant une veille),
+`/tmp/mc-sim-resume` (faux réveil), `/tmp/mc-sim-ms` (durée du simulateur).
+
+Autres outils : `tt-mesh-ui --render module.xm out.raw 9` (décodage audio),
+`tt-mesh-ui --map-bench carte.ttm 16 <lon> <lat>` (temps de rendu, sur l'appareil),
+`tools/ttsystem_extract.py` (contenu d'un ttsystem).
+
+Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (image à t = 100 s),
+`tt-mesh-ui --demo-bench [320 240 60]` (ms par image et par scène, sur l'appareil),
+`make -C tools/demo` puis `DEMO_LANG=en tools/demo/preview video 320 240 25 > f.rgb` et
+`tools/demo/preview wav > m.raw` (vidéo et musique sur PC, à assembler avec ffmpeg).
+
+## Sur l'appareil
+
+- Le réseau USB démarre avant l'UI (sauf `usb_net=0`) : `telnet 192.168.2.10`.
+- Journaux : `/tmp/rc.log` (démarrage), `/tmp/tt-mesh-ui.log` (stderr de l'UI, tourne à 200 Ko),
+  `/tmp/tt-mesh-ui.restarts`, `/tmp/gl.err` et `/tmp/gl.restarts` (démon GPS).
+- Sans `/dev/fb` utilisable, l'UI tourne sans écran (framebuffer en mémoire) pour garder le réseau.
+- `/etc/rc` relance l'UI si elle s'arrête.
+
+## Cartes vectorielles
+
+- `tools/mkmap/mkmap.py` : pbf → classes (`classes.py`), mer reconstruite depuis `natural=coastline`,
+  projection Mercator, simplification par zoom, tuiles de 256 px découpées en quadtree, coordonnées
+  int16 au 1/16 de pixel en delta + varint, étiquettes placées et dédoublonnées sur PC (les noms de rue
+  suivent la route), atlas de glyphes avec halo dans le fichier.
+- `--light` (pays entiers) : géométrie jusqu'au z16, z17 = étiquettes seules sur la géométrie z16
+  agrandie, sans bâtiments, petites surfaces supprimées, contours simplifiés.
+- Format TTMAP v1 : en-tête de 64 octets (magic `TTMAP\1`, zmin, zmax, drapeaux : bit 0 = mer hors de
+  la boîte, octet haut = zoom max de la géométrie), table des zooms, index trié (y, x) de 16 octets par
+  tuile, table des glyphes, bitmaps, puis les tuiles (couches : classe, type, nombre, octets ; puis
+  étiquettes : couleur, halo, police, glyphes).
+- `app/map/ttmap.c` : rasteriseur à balayage non nul, 4 sous-lignes, couverture horizontale exacte,
+  union par classe ; traits = quadrilatères + disques, pointillés ; glyphes tournés en bilinéaire.
+  Le rendu ARM est identique au bit près au rendu PC (`make maprender`).
+- Pièges : ne jamais vider le tampon d'arêtes au milieu d'une forme ; garder les arêtes à droite de la
+  tuile (elles ferment les segments) ; les disques doivent être fermés.
+- Mesures (ONE, Mayotte) : z19 24 ms/tuile, z14 153 ms en moyenne, z12 70 ms ; le temps suit le nombre
+  d'arêtes.
+
+## MeshCore (app/mc.c, app/app_mesh.c)
+
+- Protocole compagnon v3 sur `/dev/ttySAC0`, une commande en vol à la fois, pushes traités à part.
+  Au branchement : DEVICE_QUERY, APP_START, heure, contacts, canaux 0-39, messages en attente
+  (SYNC_NEXT_MESSAGE passe devant la file). Après une veille : `mc_resume()` relit la file.
+- Historique : `tt-mesh-ui/meshcore/messages.txt`, une ligne par message, 6000 en mémoire. Non-lus
+  dans `unread.txt`.
+- Longueur de chemin : bits 0-5 = sauts, bits 6-7 = taille du hash - 1, 0xFF = aucun chemin.
+- Messages privés : 3 essais (le dernier en flood), temps d'ACK affiché. Messages de canal :
+  répétitions comptées en déchiffrant nos propres paquets (PUSH_LOG_RX_DATA, AES-128).
+- Régions (portée du flood) : clé = SHA-256("#nom")[0..15] ; région par canal posée avant chaque
+  envoi (CMD_SET_FLOOD_SCOPE_KEY) ; région d'un message reçu retrouvée par le code de transport
+  (HMAC-SHA256) ; découverte auprès des relais joignables en direct seulement (jamais de flood).
+- Relais à portée : découverte à 0 saut (CMD_SEND_CONTROL_DATA), écoute 30 s.
+- Limite MeshCore de 160 octets par message (canal : moins « nom: ») ; textes coupés sans casser l'UTF-8.
+
+## Polices et emojis
+
+- `tools/mkfonts.sh` (lv_font_conv) : Montserrat + DejaVu Sans + Font Awesome 5 (fournies avec LVGL),
+  Noto Emoji en secours. Ajouter une icône : son code dans `FA=` puis une macro `ICON_*` dans
+  `app/ui_common.h`.
+- `tools/mkemoji.py` : Twemoji en 18 et 24 px (RGB565A8 compressé), drapeaux, keycaps, séquences ZWJ.
+
+## Livrer
+
+Monter `VERSION`, compiler, tester dans le simulateur (les deux tailles d'écran, les deux langues),
+ajouter une entrée à `CHANGELOG.md` et `CHANGELOG.fr.md`. Un tag `vX.Y.Z` sur `main` publie la release.

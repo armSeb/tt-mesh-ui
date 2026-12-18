@@ -123,7 +123,7 @@ static void browse(const char *dir)
     if(!hw_sd_mounted()) {
         lv_obj_clean(m_list);
         lv_label_set_text(m_path, SD_ROOT);
-        lv_list_add_text(m_list, "Carte SD non montée");
+        lv_list_add_text(m_list, TR("Carte SD non montée", "SD card not mounted"));
         files_scanned = 0;
         return;
     }
@@ -135,7 +135,7 @@ static void browse(const char *dir)
         strcpy(settings.music_dir, cur_dir);
         hw_settings_save();
     }
-    lv_label_set_text(m_path, strcmp(cur_dir, SD_ROOT) ? cur_dir + strlen(SD_ROOT) : "/ (carte SD)");
+    lv_label_set_text(m_path, strcmp(cur_dir, SD_ROOT) ? cur_dir + strlen(SD_ROOT) : TR("/ (carte SD)", "/ (SD card)"));
     lv_obj_clean(m_list);
     if(strcmp(cur_dir, SD_ROOT)) {
         lv_obj_t *b = lv_list_add_button(m_list, LV_SYMBOL_UP, "..");
@@ -148,7 +148,7 @@ static void browse(const char *dir)
         else nmod++;
         lv_obj_add_event_cb(b, ent_click_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    if(!nents) lv_list_add_text(m_list, "Dossier vide (modules : .xm .mod .s3m .it)");
+    if(!nents) lv_list_add_text(m_list, TR("Dossier vide (modules : .xm .mod .s3m .it)", "Empty folder (modules: .xm .mod .s3m .it)"));
     lv_obj_scroll_to_y(m_list, 0, LV_ANIM_OFF);
 }
 
@@ -169,9 +169,9 @@ static void browser_closed(lv_event_t *e) { (void)e; m_list = 0; m_path = 0; }
 static void btn_list(lv_event_t *e)
 {
     (void)e;
-    lv_obj_t *p = ui_push_page("Fichiers", 0);
+    lv_obj_t *p = ui_push_page(TR("Fichiers", "Files"), 0);
     lv_obj_add_event_cb(p, browser_closed, LV_EVENT_DELETE, NULL);
-    m_path = label(p, &tt_font_12, COL_DIM, "/ (carte SD)");
+    m_path = label(p, &tt_font_12, COL_DIM, TR("/ (carte SD)", "/ (SD card)"));
     lv_obj_set_width(m_path, 250 + DW);
     lv_label_set_long_mode(m_path, LV_LABEL_LONG_DOT);
     lv_obj_align(m_path, LV_ALIGN_TOP_LEFT, 10, 10);
@@ -362,11 +362,11 @@ static lv_obj_t *ctl_button(lv_obj_t *p, const char *sym, lv_event_cb_t cb, int 
 
 static void music_build(lv_obj_t *p)
 {
-    m_title = label(p, &tt_font_14, COL_TEXT, "Aucun module");
+    m_title = label(p, &tt_font_14, COL_TEXT, TR("Aucun module", "No module"));
     lv_obj_set_width(m_title, 236 + DW);
     lv_label_set_long_mode(m_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_align(m_title, LV_ALIGN_TOP_LEFT, 8, 6);
-    m_sub = label(p, &tt_font_12, COL_DIM, "touchez " LV_SYMBOL_LIST " pour choisir");
+    m_sub = label(p, &tt_font_12, COL_DIM, TR("touchez " LV_SYMBOL_LIST " pour choisir", "touch " LV_SYMBOL_LIST " to choose"));
     lv_obj_set_width(m_sub, 236 + DW);
     lv_label_set_long_mode(m_sub, LV_LABEL_LONG_DOT);
     lv_obj_align(m_sub, LV_ALIGN_TOP_LEFT, 8, 26);
@@ -397,6 +397,21 @@ static void music_build(lv_obj_t *p)
     built = 1;
 }
 
+/* the audio process is forked before the settings are read: it reports in
+ * English, translated here */
+static const char *audio_err_text(const char *e)
+{
+    static const char *const t[][2] = {
+        { "cannot open /dev/dsp", "impossible d'ouvrir /dev/dsp" },
+        { "unknown format", "format non reconnu" },
+        { "cannot read the file", "lecture du fichier impossible" },
+        { "/dev/dsp write error", "erreur d'écriture /dev/dsp" },
+    };
+    if(LANG_IS_FR)
+        for(unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) if(!strcmp(e, t[i][0])) return t[i][1];
+    return e;
+}
+
 static void update_music(void)
 {
     int st = audio->state;
@@ -406,17 +421,17 @@ static void update_music(void)
         const char *fn = cur_file >= 0 && cur_file < nplay ? strrchr(playlist[cur_file], '/') + 1 : "";
         if(strcmp(lv_label_get_text(m_title), audio->title[0] ? audio->title : fn))
             lv_label_set_text(m_title, audio->title[0] ? audio->title : fn);
-        lv_label_set_text_fmt(m_sub, "%s · %d voies · %d BPM · pos %d/%d", audio->type, audio->nch,
+        lv_label_set_text_fmt(m_sub, TR("%s · %d voies · %d BPM · pos %d/%d", "%s · %d channels · %d BPM · pos %d/%d"), audio->type, audio->nch,
                               audio->bpm, audio->pos + 1, audio->len);
         fmt_mmss(a, audio->time_ms); fmt_mmss(b, audio->total_ms);
         lv_label_set_text(m_time, a);
         lv_label_set_text_fmt(m_total, "/ %s", b);
         lv_bar_set_value(m_prog, audio->total_ms ? (int)((long long)audio->time_ms * 1000 / audio->total_ms) : 0, LV_ANIM_OFF);
     } else if(st == AUD_ERROR) {
-        lv_label_set_text(m_title, "Erreur de lecture");
-        lv_label_set_text(m_sub, audio->err);
+        lv_label_set_text(m_title, TR("Erreur de lecture", "Playback error"));
+        lv_label_set_text(m_sub, audio_err_text(audio->err));
     } else if(st == AUD_LOADING) {
-        lv_label_set_text(m_sub, "chargement…");
+        lv_label_set_text(m_sub, TR("chargement…", "loading…"));
     } else if(st == AUD_IDLE && cur_file < 0) {
         lv_bar_set_value(m_prog, 0, LV_ANIM_OFF);
     }
@@ -444,4 +459,4 @@ static void music_show(void) { lv_obj_invalidate(m_vis); }
 void music_sim_files(void) { btn_list(NULL); }
 void ui_set_vis_mode(int m) { vis_mode = m; }
 
-const app_t app_music = { LV_SYMBOL_AUDIO, "Musique", 0xd2691e, music_build, 0, music_show };
+const app_t app_music = { LV_SYMBOL_AUDIO, "Musique", "Music", 0xd2691e, music_build, 0, music_show };

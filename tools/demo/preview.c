@@ -10,6 +10,7 @@
  *   preview video W H FPS [from_s to_s]   RGB24 frames on stdout
  *   preview shot W H t_ms                 one RGB24 frame on stdout
  *   preview wav                           the music, s16le mono 22050 Hz
+ * DEMO_LANG=en: texts in English (French by default)
  */
 #include "../../app/demo/demo.h"
 #include "../../app/demo/gfx.h"
@@ -36,6 +37,8 @@ static void out_frame(int t, uint8_t *rgb)
 
 int main(int argc, char **argv)
 {
+    const char *lang = getenv("DEMO_LANG");
+    demo_en = lang && !strcmp(lang, "en");
     if(argc > 1 && !strcmp(argv[1], "wav")) {
         synth_init(22050);
         static int16_t b[1024];

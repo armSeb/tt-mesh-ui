@@ -55,10 +55,10 @@ static void fmt_ago(char *d, int n, uint32_t t)
 {
     if(!t || !tz_clock_valid()) { d[0] = 0; return; }
     int64_t s = tz_now_utc() - (int64_t)t;
-    if(s < 60) snprintf(d, n, "à l'instant");
-    else if(s < 3600) snprintf(d, n, "il y a %d min", (int)(s / 60));
-    else if(s < 86400) snprintf(d, n, "il y a %d h", (int)(s / 3600));
-    else snprintf(d, n, "il y a %d j", (int)(s / 86400));
+    if(s < 60) snprintf(d, n, "%s", TR("à l'instant", "just now"));
+    else if(s < 3600) snprintf(d, n, TR("il y a %d min", "%d min ago"), (int)(s / 60));
+    else if(s < 86400) snprintf(d, n, TR("il y a %d h", "%d h ago"), (int)(s / 3600));
+    else snprintf(d, n, TR("il y a %d j", "%d d ago"), (int)(s / 86400));
 }
 
 static void fmt_time(char *d, int n, uint32_t t, int with_day)
@@ -69,7 +69,8 @@ static void fmt_time(char *d, int n, uint32_t t, int with_day)
     tz_localtime(tz_now_utc(), &now);
     if(!with_day || (tm.year == now.year && tm.mon == now.mon && tm.day == now.day))
         snprintf(d, n, "%02d:%02d", tm.hh, tm.mm);
-    else snprintf(d, n, "%02d/%02d", tm.day, tm.mon);
+    else if(LANG_IS_FR) snprintf(d, n, "%02d/%02d", tm.day, tm.mon);
+    else snprintf(d, n, "%02d-%02d", tm.mon, tm.day);
 }
 
 /* MeshCore path length byte: bits 0-5 = number of hops, bits 6-7 = hash size - 1
@@ -84,13 +85,13 @@ static const char *hops_txt_ex(int v, const char *none, int with_size)
     static char b[40];
     if(v < 0 || v == MC_PATH_NONE) return none;
     int h = path_hops(v);
-    if(h == 0) return "direct";
-    int n = snprintf(b, sizeof(b), "%d saut%s", h, h > 1 ? "s" : "");
-    if(with_size && path_hsz(v) > 1) snprintf(b + n, sizeof(b) - n, " · hash %d o", path_hsz(v));
+    if(h == 0) return TR("direct", "direct");
+    int n = snprintf(b, sizeof(b), TR("%d saut%s", "%d hop%s"), h, h > 1 ? "s" : "");
+    if(with_size && path_hsz(v) > 1) snprintf(b + n, sizeof(b) - n, TR(" · hash %d o", " · hash %d B"), path_hsz(v));
     return b;
 }
 static const char *hops_txt(int v)     { return hops_txt_ex(v, "flood", 0); }
-static const char *msg_hops_txt(int v) { return hops_txt_ex(v, "routé", 0); }
+static const char *msg_hops_txt(int v) { return hops_txt_ex(v, TR("routé", "routed"), 0); }
 
 static void toast(const char *txt)
 {
@@ -197,7 +198,7 @@ static lv_obj_t *ch_unread_sep;
 static struct { uint32_t seq; lv_obj_t *meta; uint32_t sig; } ch_out[CH_NOUT];
 static int ch_nout;
 
-/* AZERTY, 10 keys a row: the accents come with a long press (é è ê ë on e, ...),
+/* AZERTY in French (QWERTY in English), 10 keys a row: the accents come with a long press (é è ê ë on e, ...),
  * which leaves room for bigger keys. Backspace repeats while held. */
 #define KB_UP   LV_SYMBOL_UP
 #define KB_BS   LV_SYMBOL_BACKSPACE
@@ -211,6 +212,19 @@ static const char *kb_upper[] = {
     "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
     "Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", "\n",
     KB_UP, "W", "X", "C", "V", "B", "N", "'", KB_BS, "\n",
+    LV_SYMBOL_DOWN, "123", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
+};
+/* QWERTY for English: same shape */
+static const char *kb_lower_en[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "'", "\n",
+    KB_UP, "z", "x", "c", "v", "b", "n", "m", KB_BS, "\n",
+    LV_SYMBOL_DOWN, "123", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
+};
+static const char *kb_upper_en[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "'", "\n",
+    KB_UP, "Z", "X", "C", "V", "B", "N", "M", KB_BS, "\n",
     LV_SYMBOL_DOWN, "123", "😀", ICON_COMMENTS, ",", " ", ".", LV_SYMBOL_OK, ""
 };
 static const char *kb_num[] = {
@@ -378,10 +392,15 @@ static void kb_press_cb(lv_event_t *e)
 }
 
 /* quick messages (as on the T-Watch Ultra): the 💬 key */
-static const char *const kb_quick[] = {
+static const char *const kb_quick_fr[] = {
     "OK 👍", "Oui", "Non", "Bien reçu ✅", "J'arrive", "Je suis en route 🚗",
     "J'arrive dans 10 min", "Je te rappelle", "Où es-tu ?", "Tout va bien 🙂", "Merci 🙏", "Besoin d'aide !",
 };
+static const char *const kb_quick_en[] = {
+    "OK 👍", "Yes", "No", "Copy that ✅", "On my way", "Driving 🚗",
+    "There in 10 min", "I'll call you back", "Where are you?", "All good 🙂", "Thanks 🙏", "Need help!",
+};
+#define kb_quick TR(kb_quick_fr, kb_quick_en)
 static lv_obj_t *qk_pop, *qk_ta;
 
 static void qk_close(void) { if(qk_pop) lv_obj_delete(qk_pop); qk_pop = 0; }
@@ -419,7 +438,7 @@ static void qk_open(lv_obj_t *ta)
     lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(c, LV_DIR_VER);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW_WRAP);
-    for(unsigned i = 0; i < sizeof(kb_quick) / sizeof(kb_quick[0]); i++) {
+    for(unsigned i = 0; i < sizeof(kb_quick_fr) / sizeof(kb_quick_fr[0]); i++) {
         lv_obj_t *b = ui_plain(c);
         lv_obj_set_size(b, (w - 12 - 6) / 2, 38);
         lv_obj_set_style_bg_color(b, COL_PANEL2, 0);
@@ -509,8 +528,8 @@ static lv_obj_t *make_keyboard(lv_obj_t *page, lv_obj_t *ta)
     lv_obj_set_style_text_font(kb, SCR_W >= 480 ? &tt_font_20 : &tt_font_14, LV_PART_ITEMS);
     lv_obj_set_style_pad_all(kb, 3, 0);
     lv_obj_set_style_pad_gap(kb, 4, 0);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, kb_lower, kb_ctrl_txt);
-    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, kb_upper, kb_ctrl_txt);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, TR(kb_lower, kb_lower_en), kb_ctrl_txt);
+    lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, TR(kb_upper, kb_upper_en), kb_ctrl_txt);
     lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_SPECIAL, kb_num, kb_ctrl_num);
     lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[kb_emo_page], kb_ctrl_emoji);
     lv_obj_remove_event_cb(kb, lv_keyboard_def_event_cb);
@@ -550,8 +569,8 @@ static void ch_do_send(void)
     const char *t = lv_textarea_get_text(ch_ta);
     while(*t == ' ') t++;
     if(!*t) return;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
-    if(mc_send_text(&ch_conv, t) < 0) { toast("Message trop long"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    if(mc_send_text(&ch_conv, t) < 0) { toast(TR("Message trop long", "Message too long")); return; }
     lv_obj_add_flag(ch_left, LV_OBJ_FLAG_HIDDEN);
     lv_textarea_set_text(ch_ta, "");
 }
@@ -601,7 +620,7 @@ static const char *status_txt(const mc_msg_t *m)
     case MC_ST_SENDING:   return "  " ICON_HOURGLASS;
     case MC_ST_SENT:      return "  " LV_SYMBOL_OK;
     case MC_ST_DELIVERED: return "  " ICON_CHECK2;
-    case MC_ST_FAILED:    return m->conv.is_dm ? "  " LV_SYMBOL_WARNING " non reçu" : "  " LV_SYMBOL_WARNING " échec";
+    case MC_ST_FAILED:    return m->conv.is_dm ? TR("  " LV_SYMBOL_WARNING " non reçu", "  " LV_SYMBOL_WARNING " not received") : TR("  " LV_SYMBOL_WARNING " échec", "  " LV_SYMBOL_WARNING " failed");
     }
     return "";
 }
@@ -627,24 +646,24 @@ static void meta_txt(char *b, int n, const mc_msg_t *m)
     if(m->out && m->conv.is_dm) {                      /* private: received or not, tries, flood, ACK time */
         char x[48] = "";
         switch(m->status) {
-        case MC_ST_SENDING:   snprintf(x, sizeof(x), "  " ICON_HOURGLASS " envoi"); break;
-        case MC_ST_SENT:      snprintf(x, sizeof(x), "  " LV_SYMBOL_OK " envoyé · en attente"); break;
-        case MC_ST_DELIVERED: snprintf(x, sizeof(x), "  " ICON_CHECK2 " reçu"); break;
-        case MC_ST_FAILED:    snprintf(x, sizeof(x), "  " LV_SYMBOL_WARNING " non reçu"); break;
+        case MC_ST_SENDING:   snprintf(x, sizeof(x), "%s", TR("  " ICON_HOURGLASS " envoi", "  " ICON_HOURGLASS " sending")); break;
+        case MC_ST_SENT:      snprintf(x, sizeof(x), "%s", TR("  " LV_SYMBOL_OK " envoyé · en attente", "  " LV_SYMBOL_OK " sent · waiting")); break;
+        case MC_ST_DELIVERED: snprintf(x, sizeof(x), "%s", TR("  " ICON_CHECK2 " reçu", "  " ICON_CHECK2 " delivered")); break;
+        case MC_ST_FAILED:    snprintf(x, sizeof(x), "%s", TR("  " LV_SYMBOL_WARNING " non reçu", "  " LV_SYMBOL_WARNING " not received")); break;
         }
         int k = strlen(x);
         if(m->status == MC_ST_DELIVERED && m->rtt_ms)
-            snprintf(x + k, sizeof(x) - k, " · %d,%d s", m->rtt_ms / 1000, m->rtt_ms % 1000 / 100);
-        else if(m->status == MC_ST_FAILED && m->attempt) snprintf(x + k, sizeof(x) - k, " · %d essais", m->attempt + 1);
-        else if(m->attempt) snprintf(x + k, sizeof(x) - k, " · essai %d/%d", m->attempt + 1, MC_DM_TRIES);
+            snprintf(x + k, sizeof(x) - k, TR(" · %d,%d s", " · %d.%d s"), m->rtt_ms / 1000, m->rtt_ms % 1000 / 100);
+        else if(m->status == MC_ST_FAILED && m->attempt) snprintf(x + k, sizeof(x) - k, TR(" · %d essais", " · %d tries"), m->attempt + 1);
+        else if(m->attempt) snprintf(x + k, sizeof(x) - k, TR(" · essai %d/%d", " · try %d/%d"), m->attempt + 1, MC_DM_TRIES);
         if(m->flood && m->status != MC_ST_FAILED) strncat(x, " · flood", sizeof(x) - strlen(x) - 1);
         snprintf(b, n, "%s%s", t, x);
     } else if(m->out) {                                /* channel: repeats heard */
         if(m->status == MC_ST_SENT && m->repeats)
-            snprintf(b, n, "%s  " ICON_TOWER " répété %d×%s%s", t, m->repeats,
+            snprintf(b, n, TR("%s  " ICON_TOWER " répété %d×%s%s", "%s  " ICON_TOWER " repeated %d×%s%s"), t, m->repeats,
                      m->rep_hops ? " · " : "", m->rep_hops ? hops_txt(m->rep_hops) : "");
-        else if(msg_late(m)) snprintf(b, n, "%s  " LV_SYMBOL_OK " envoyé · pas de répétition", t);
-        else if(m->status == MC_ST_SENT) snprintf(b, n, "%s  " LV_SYMBOL_OK " envoyé", t);
+        else if(msg_late(m)) snprintf(b, n, TR("%s  " LV_SYMBOL_OK " envoyé · pas de répétition", "%s  " LV_SYMBOL_OK " sent · no repeat"), t);
+        else if(m->status == MC_ST_SENT) snprintf(b, n, TR("%s  " LV_SYMBOL_OK " envoyé", "%s  " LV_SYMBOL_OK " sent"), t);
         else snprintf(b, n, "%s%s", t, status_txt(m));
     }
     else {
@@ -666,8 +685,8 @@ static void ch_day_sep(uint32_t ts)
     ch_last_day = day;
     char b[48];
     tz_tm_t now; tz_localtime(tz_now_utc(), &now);
-    if(tm.year == now.year && tm.mon == now.mon && tm.day == now.day) strcpy(b, "Aujourd'hui");
-    else snprintf(b, sizeof(b), "%s %d %s", tz_wday_fr(tm.wday), tm.day, tz_month_fr(tm.mon));
+    if(tm.year == now.year && tm.mon == now.mon && tm.day == now.day) strcpy(b, TR("Aujourd'hui", "Today"));
+    else tz_date_long(b, tm.wday, tm.day, tm.mon);
     lv_obj_t *l = ui_label(ch_msgs, &tt_font_12, COL_DIM, b);
     lv_obj_set_style_bg_color(l, COL_PANEL, 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
@@ -683,7 +702,7 @@ static void ch_day_sep(uint32_t ts)
 static void ch_unread_line(void)
 {
     char b[48];
-    snprintf(b, sizeof(b), ch_unread_n > 1 ? "%d nouveaux messages" : "1 nouveau message", ch_unread_n);
+    snprintf(b, sizeof(b), ch_unread_n > 1 ? TR("%d nouveaux messages", "%d new messages") : TR("1 nouveau message", "1 new message"), ch_unread_n);
     ch_unread_sep = ui_plain(ch_msgs);
     lv_obj_set_size(ch_unread_sep, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_t *ln = ui_plain(ch_unread_sep);
@@ -774,7 +793,7 @@ static void ch_down_update(void)
 
 static void ch_top_update(void)
 {
-    lv_label_set_text(ch_top, ch_more ? LV_SYMBOL_UP "  messages plus anciens" : "Début de la conversation");
+    lv_label_set_text(ch_top, ch_more ? TR(LV_SYMBOL_UP "  messages plus anciens", LV_SYMBOL_UP "  older messages") : TR("Début de la conversation", "Start of the conversation"));
 }
 
 static void ch_update(int force)
@@ -873,17 +892,17 @@ static void ch_head_update(void)
     if(!ch_conv.is_dm) {
         const char *r = mc_chan_region(ch_conv.chan);
         if(!*r) {
-            if(mc.region[0]) snprintf(b, sizeof(b), ICON_PIN "  Région #%s  (celle de la radio)", mc.region);
-            else snprintf(b, sizeof(b), ICON_GLOBE "  Sans région : tout le réseau");
-        } else if(*r == '-') snprintf(b, sizeof(b), ICON_GLOBE "  Sans région : tout le réseau");
-        else snprintf(b, sizeof(b), ICON_PIN "  Région #%s", r);
+            if(mc.region[0]) snprintf(b, sizeof(b), TR(ICON_PIN "  Région #%s  (celle de la radio)", ICON_PIN "  Region #%s  (the radio's)"), mc.region);
+            else snprintf(b, sizeof(b), "%s", TR(ICON_GLOBE "  Sans région : tout le réseau", ICON_GLOBE "  No region: whole network"));
+        } else if(*r == '-') snprintf(b, sizeof(b), "%s", TR(ICON_GLOBE "  Sans région : tout le réseau", ICON_GLOBE "  No region: whole network"));
+        else snprintf(b, sizeof(b), TR(ICON_PIN "  Région #%s", ICON_PIN "  Region #%s"), r);
     } else {
         mc_contact_t *ct = mc_contact_by_prefix(ch_conv.key);
-        if(!ct) snprintf(b, sizeof(b), ICON_USER "  Contact inconnu de la radio");
+        if(!ct) snprintf(b, sizeof(b), "%s", TR(ICON_USER "  Contact inconnu de la radio", ICON_USER "  Contact unknown to the radio"));
         else {
             char ago[32];
             fmt_ago(ago, sizeof(ago), ct->heard > ct->last_advert ? ct->heard : ct->last_advert);
-            snprintf(b, sizeof(b), ICON_TOWER "  %s%s%s", ct->path_len == MC_PATH_NONE ? "chemin inconnu (flood)" :
+            snprintf(b, sizeof(b), ICON_TOWER "  %s%s%s", ct->path_len == MC_PATH_NONE ? TR("chemin inconnu (flood)", "unknown path (flood)") :
                      hops_txt_ex(ct->path_len, "flood", 0), ago[0] ? " · " : "", ago);
         }
     }
@@ -924,7 +943,7 @@ void mesh_notify(const mc_msg_t *m)
     if(ch_page && mc_conv_eq(&ch_conv, &m->conv) && ui_app_visible(&app_mesh)) return;   /* already reading it */
     if(settings.mesh_sound) audio_cmd(ACMD_CHIME, 0);
     char b[96];
-    snprintf(b, sizeof(b), ICON_COMMENT "  %s : %.40s%s", m->conv.is_dm ? mc_conv_name(&m->conv) : m->from,
+    snprintf(b, sizeof(b), TR(ICON_COMMENT "  %s : %.40s%s", ICON_COMMENT "  %s: %.40s%s"), m->conv.is_dm ? mc_conv_name(&m->conv) : m->from,
              m->text, strlen(m->text) > 40 ? "…" : "");
     toast(b);
 }
@@ -987,7 +1006,7 @@ static void open_chat(const mc_conv_t *c)
 
     ch_ta = lv_textarea_create(ch_bar);
     lv_textarea_set_one_line(ch_ta, 1);
-    lv_textarea_set_placeholder_text(ch_ta, c->is_dm ? "Message privé…" : "Message au canal…");
+    lv_textarea_set_placeholder_text(ch_ta, c->is_dm ? TR("Message privé…", "Private message…") : TR("Message au canal…", "Message to the channel…"));
     lv_textarea_set_max_length(ch_ta, 160);
     lv_obj_set_size(ch_ta, SCR_W - 62, 34);
     lv_obj_align(ch_ta, LV_ALIGN_LEFT_MID, 8, 0);
@@ -1056,12 +1075,12 @@ static void open_chat(const mc_conv_t *c)
 static const char *type_name(int t)
 {
     switch(t) {
-    case MC_T_CHAT: return "Compagnon";
-    case MC_T_REPEATER: return "Répéteur";
-    case MC_T_ROOM: return "Salon (room server)";
-    case MC_T_SENSOR: return "Capteur";
+    case MC_T_CHAT: return TR("Compagnon", "Companion");
+    case MC_T_REPEATER: return TR("Répéteur", "Repeater");
+    case MC_T_ROOM: return TR("Salon (room server)", "Room server");
+    case MC_T_SENSOR: return TR("Capteur", "Sensor");
     }
-    return "Inconnu";
+    return TR("Inconnu", "Unknown");
 }
 
 static mc_contact_t *det_c;
@@ -1076,23 +1095,23 @@ static void det_msg_cb(lv_event_t *e)
 static void det_reset_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     mc_reset_path(det_c->key);
-    toast("Chemin réinitialisé");
+    toast(TR("Chemin réinitialisé", "Path reset"));
 }
 
 static void det_del_cb(lv_event_t *e)                 /* second touch confirms */
 {
     lv_obj_t *it = lv_event_get_current_target(e);
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     if(!lv_obj_has_state(it, LV_STATE_CHECKED)) {
         lv_obj_add_state(it, LV_STATE_CHECKED);
-        ui_set_value(it, "toucher encore pour confirmer");
+        ui_set_value(it, TR("toucher encore pour confirmer", "touch again to confirm"));
         lv_obj_set_style_text_color(lv_obj_get_user_data(it), COL_BAD, 0);
         return;
     }
     mc_remove_contact(det_c->key);
-    toast("Contact supprimé");
+    toast(TR("Contact supprimé", "Contact deleted"));
     ui_back();
 }
 
@@ -1102,39 +1121,41 @@ static void open_details(mc_contact_t *ct)
     lv_obj_t *l = ui_list(ui_push_page(ct->name, 0));
     char b[64];
     ui_list_item(l, ct->type == MC_T_REPEATER ? ICON_TOWER : ct->type == MC_T_ROOM ? ICON_USERS : ICON_USER,
-                 "Type", type_name(ct->type));
+                 TR("Type", "Type"), type_name(ct->type));
     fmt_ago(b, sizeof(b), ct->heard > ct->last_advert ? ct->heard : ct->last_advert);
-    ui_list_item(l, ICON_CLOCK, "Dernière annonce", b[0] ? b : "—");
-    ui_list_item(l, ICON_NETWORK, "Chemin", hops_txt_ex(ct->path_len, "inconnu (flood)", 1));
+    ui_list_item(l, ICON_CLOCK, TR("Dernière annonce", "Last advert"), b[0] ? b : "—");
+    ui_list_item(l, ICON_NETWORK, TR("Chemin", "Path"), hops_txt_ex(ct->path_len, TR("inconnu (flood)", "unknown (flood)"), 1));
     if(ct->lat || ct->lon) {
         snprintf(b, sizeof(b), "%.5f, %.5f", ct->lat / 1e6, ct->lon / 1e6);
-        ui_list_item(l, ICON_PIN, "Position", b);
+        ui_list_item(l, ICON_PIN, TR("Position", "Position"), b);
     }
     snprintf(b, sizeof(b), "%02x%02x%02x%02x%02x%02x…", ct->key[0], ct->key[1], ct->key[2], ct->key[3], ct->key[4], ct->key[5]);
-    ui_list_item(l, LV_SYMBOL_EYE_OPEN, "Clé publique", b);
+    ui_list_item(l, LV_SYMBOL_EYE_OPEN, TR("Clé publique", "Public key"), b);
     if((ct->lat || ct->lon) && gps.valid) {
         double la1 = gps.lat_e6 / 1e6 * M_PI / 180, la2 = ct->lat / 1e6 * M_PI / 180;
         double dl = (ct->lon - gps.lon_e6) / 1e6 * M_PI / 180;
         double d = 6371.0 * acos(fmin(1.0, sin(la1) * sin(la2) + cos(la1) * cos(la2) * cos(dl)));
         double brg = atan2(sin(dl) * cos(la2), cos(la1) * sin(la2) - sin(la1) * cos(la2) * cos(dl)) * 180 / M_PI;
-        static const char *dirs[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+        static const char *dirs_fr[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+        static const char *dirs_en[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+        const char **dirs = TR(dirs_fr, dirs_en);
         if(brg < 0) brg += 360;
         if(d < 10) snprintf(b, sizeof(b), "%.1f km %s", d, dirs[(int)((brg + 22.5) / 45) % 8]);
         else snprintf(b, sizeof(b), "%.0f km %s", d, dirs[(int)((brg + 22.5) / 45) % 8]);
-        ui_list_item(l, ICON_COMPASS, "Distance", b);
+        ui_list_item(l, ICON_COMPASS, TR("Distance", "Distance"), b);
     }
     if(ct->type == MC_T_CHAT) {
-        lv_obj_t *it = ui_list_item(l, ICON_COMMENT, "Envoyer un message", "");
+        lv_obj_t *it = ui_list_item(l, ICON_COMMENT, TR("Envoyer un message", "Send a message"), "");
         lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(it, det_msg_cb, LV_EVENT_CLICKED, 0);
     }
-    lv_obj_t *it = ui_list_item(l, LV_SYMBOL_REFRESH, "Réinitialiser le chemin", "");
+    lv_obj_t *it = ui_list_item(l, LV_SYMBOL_REFRESH, TR("Réinitialiser le chemin", "Reset the path"), "");
     lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(it, det_reset_cb, LV_EVENT_CLICKED, 0);
-    it = ui_list_item(l, LV_SYMBOL_TRASH, "Supprimer de la radio", "");
+    it = ui_list_item(l, LV_SYMBOL_TRASH, TR("Supprimer de la radio", "Delete from the radio"), "");
     lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(it, det_del_cb, LV_EVENT_CLICKED, 0);
-    ui_list_note(l, "Le chemin est réappris à la prochaine annonce ou au prochain message (envoyé en flood).");
+    ui_list_note(l, TR("Le chemin est réappris à la prochaine annonce ou au prochain message (envoyé en flood).", "The path is learnt again from the next advert or message (sent as flood)."));
 }
 
 
@@ -1187,28 +1208,29 @@ static int r_was_connected = -1;
 static void r_tick(void)
 {
     if(!r_name) return;
-    ui_set_value(r_conn, "%s", mc.connected ? "connectée" : "absente");
+    ui_set_value(r_conn, "%s", mc.connected ? TR("connectée", "connected") : TR("absente", "absent"));
     ui_set_value(r_name, "%s", mc.name);
     if(mc.ble_pin) ui_set_value(r_pin, "%06lu", (unsigned long)mc.ble_pin);
-    else ui_set_value(r_pin, "aléatoire / désactivé");
-    if(mc.batt_mv > 0) ui_set_value(r_bat, "%d,%02d V", mc.batt_mv / 1000, mc.batt_mv % 1000 / 10);
-    ui_set_value(r_stat, "%lu reçues · %lu envoyées", (unsigned long)mc.rx_frames, (unsigned long)mc.tx_frames);
+    else ui_set_value(r_pin, "%s", TR("aléatoire / désactivé", "random / off"));
+    if(mc.batt_mv > 0) ui_set_value(r_bat, TR("%d,%02d V", "%d.%02d V"), mc.batt_mv / 1000, mc.batt_mv % 1000 / 10);
+    ui_set_value(r_stat, TR("%lu reçues · %lu envoyées", "%lu received · %lu sent"), (unsigned long)mc.rx_frames, (unsigned long)mc.tx_frames);
     int bw = mc.bw_hz / 100;
-    ui_set_value(r_freq, "%lu,%03lu MHz", (unsigned long)(mc.freq_khz / 1000), (unsigned long)(mc.freq_khz % 1000));
-    ui_set_value(r_mod, "BW %d,%d kHz · SF%d · CR 4/%d", bw / 10, bw % 10, mc.sf, mc.cr);
+    ui_set_value(r_freq, TR("%lu,%03lu MHz", "%lu.%03lu MHz"), (unsigned long)(mc.freq_khz / 1000), (unsigned long)(mc.freq_khz % 1000));
+    ui_set_value(r_mod, TR("BW %d,%d kHz · SF%d · CR 4/%d", "BW %d.%d kHz · SF%d · CR 4/%d"), bw / 10, bw % 10, mc.sf, mc.cr);
     ui_set_value(r_model, "%s", mc.model[0] ? mc.model : "—");
     ui_set_value(r_fw, "%s", mc.fw[0] ? mc.fw : "—");
-    if(!mc.region_ok) ui_set_value(r_region, "%s", mc.connected ? "non gérée par la radio" : "—");
+    if(!mc.region_ok) ui_set_value(r_region, "%s", mc.connected ? TR("non gérée par la radio", "not supported by the radio") : "—");
     else if(mc.region[0]) ui_set_value(r_region, "#%s", mc.region);
-    else ui_set_value(r_region, "aucune (tout le réseau)");
+    else ui_set_value(r_region, "%s", TR("aucune (tout le réseau)", "none (whole network)"));
 }
 
-static void name_done(const char *t) { mc_set_name(t); toast("Nom envoyé à la radio"); }
+static void name_done(const char *t) { mc_set_name(t); toast(TR("Nom envoyé à la radio", "Name sent to the radio")); }
 static void r_name_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
-    edit_text("Nom du nœud", mc.name, 31, "Ce nom apparaît chez les autres (annonces et messages de canal).", name_done);
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    edit_text(TR("Nom du nœud", "Node name"), mc.name, 31, TR("Ce nom apparaît chez les autres (annonces et messages de canal).",
+              "Others see this name (adverts and channel messages)."), name_done);
 }
 
 static void r_pow_cb(lv_event_t *e)
@@ -1218,26 +1240,27 @@ static void r_pow_cb(lv_event_t *e)
 }
 static void r_pow_rel(lv_event_t *e)
 {
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     mc_set_tx_power(lv_slider_get_value(lv_event_get_target(e)));
-    toast("Puissance réglée");
+    toast(TR("Puissance réglée", "Power set"));
 }
 
 static void r_pin_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     uint32_t pin = 100000 + (tt_ms() * 2654435761u >> 8) % 900000;
     mc_set_pin(pin);
-    toast("Nouveau code PIN : actif au redémarrage de la radio");
+    toast(TR("Nouveau code PIN : actif au redémarrage de la radio", "New PIN: active when the radio restarts"));
 }
 
 static void r_adv_cb(lv_event_t *e)
 {
     int flood = (intptr_t)lv_event_get_user_data(e);
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     mc_send_advert(flood);
-    toast(flood ? ICON_TOWER "  Annonce envoyée sur tout le réseau" : ICON_TOWER "  Annonce envoyée aux voisins");
+    toast(flood ? TR(ICON_TOWER "  Annonce envoyée sur tout le réseau", ICON_TOWER "  Advert sent to the whole network")
+                : TR(ICON_TOWER "  Annonce envoyée aux voisins", ICON_TOWER "  Advert sent to neighbours"));
 }
 
 static void r_sound_cb(lv_event_t *e)
@@ -1252,24 +1275,24 @@ static void r_gps_cb(lv_event_t *e)
     settings.mesh_gps = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     ui_save_soon(500);
     if(mc.connected) mc_share_location(settings.mesh_gps);
-    if(settings.mesh_gps && !gps.valid) toast("Position envoyée dès que le GPS aura un fix");
+    if(settings.mesh_gps && !gps.valid) toast(TR("Position envoyée dès que le GPS aura un fix", "Position sent as soon as the GPS has a fix"));
 }
 
-static void r_sync_cb(lv_event_t *e) { (void)e; if(mc.connected) { mc_refresh(); toast("Synchronisation…"); } }
+static void r_sync_cb(lv_event_t *e) { (void)e; if(mc.connected) { mc_refresh(); toast(TR("Synchronisation…", "Syncing…")); } }
 
 static void r_reboot_cb(lv_event_t *e)
 {
     lv_obj_t *it = lv_event_get_current_target(e);
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     if(!lv_obj_has_state(it, LV_STATE_CHECKED)) {
         lv_obj_add_state(it, LV_STATE_CHECKED);
-        ui_set_value(it, "toucher encore pour confirmer");
+        ui_set_value(it, TR("toucher encore pour confirmer", "touch again to confirm"));
         return;
     }
     lv_obj_remove_state(it, LV_STATE_CHECKED);
     ui_set_value(it, "");
     mc_reboot();
-    toast("Redémarrage de la radio…");
+    toast(TR("Redémarrage de la radio…", "Restarting the radio…"));
 }
 
 static lv_obj_t *click_item(lv_obj_t *l, const char *icon, const char *txt, const char *val, lv_event_cb_t cb, void *ud)
@@ -1296,16 +1319,16 @@ static void rp_pick(const char *r)                 /* "" default / none, "-" non
     while(*r == '#') r++;
     char b[64];
     if(rp_chan < 0) {
-        if(!mc.connected) { toast("Radio non connectée"); return; }
+        if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
         if(*r) mc_region_add(r, MC_RG_USER);
         mc_set_region(r);
-        if(*r) snprintf(b, sizeof(b), ICON_PIN "  Région de la radio : #%s", r);
-        else snprintf(b, sizeof(b), ICON_GLOBE "  Plus de région : tout le réseau");
+        if(*r) snprintf(b, sizeof(b), TR(ICON_PIN "  Région de la radio : #%s", ICON_PIN "  Radio region: #%s"), r);
+        else snprintf(b, sizeof(b), "%s", TR(ICON_GLOBE "  Plus de région : tout le réseau", ICON_GLOBE "  No more region: whole network"));
     } else {
         mc_set_chan_region(rp_chan, r);
-        if(!*r) snprintf(b, sizeof(b), ICON_PIN "  Ce canal suit la région de la radio");
-        else if(*r == '-') snprintf(b, sizeof(b), ICON_GLOBE "  Ce canal sans région : tout le réseau");
-        else snprintf(b, sizeof(b), ICON_PIN "  Canal envoyé dans #%s", r);
+        if(!*r) snprintf(b, sizeof(b), "%s", TR(ICON_PIN "  Ce canal suit la région de la radio", ICON_PIN "  This channel follows the radio's region"));
+        else if(*r == '-') snprintf(b, sizeof(b), "%s", TR(ICON_GLOBE "  Ce canal sans région : tout le réseau", ICON_GLOBE "  This channel has no region: whole network"));
+        else snprintf(b, sizeof(b), TR(ICON_PIN "  Canal envoyé dans #%s", ICON_PIN "  Channel sent in #%s"), r);
     }
     toast(b);
     rp_gen = ~0u; rp_at = 0;
@@ -1320,29 +1343,32 @@ static void rp_new_done(const char *t) { rp_pick(t); }
 static void rp_new(lv_event_t *e)
 {
     (void)e;
-    edit_text("Nouvelle région", "", 30, "Le nom de la région, sans # (par exemple « fr » ou « landes »). "
-              "Il doit être celui configuré sur les répéteurs.", rp_new_done);
+    edit_text(TR("Nouvelle région", "New region"), "", 30,
+              TR("Le nom de la région, sans # (par exemple « fr » ou « landes »). "
+                 "Il doit être celui configuré sur les répéteurs.",
+                 "The region name, without # (for example \"uk\" or \"london\"). "
+                 "It must be the one set on the repeaters."), rp_new_done);
 }
 
 static void rp_discover(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
-    if(mc.disc_active) { toast("Découverte déjà en cours…"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    if(mc.disc_active) { toast(TR("Découverte déjà en cours…", "Discovery already running…")); return; }
     int n = 0;
     for(int i = 0; i < mc.ncontacts; i++) if(mc.contacts[i].type == MC_T_REPEATER) n++;
-    if(!n) { toast("Aucun relais connu : attendez leurs annonces"); return; }
+    if(!n) { toast(TR("Aucun relais connu : attendez leurs annonces", "No known repeater: wait for their adverts")); return; }
     mc_discover_regions();
-    toast(ICON_COMPASS "  Recherche des relais joignables en direct…");
+    toast(TR(ICON_COMPASS "  Recherche des relais joignables en direct…", ICON_COMPASS "  Looking for repeaters reachable directly…"));
 }
 
 static void rp_leave(lv_event_t *e)                 /* second touch confirms */
 {
     lv_obj_t *it = lv_event_get_current_target(e);
-    if(!rp_leave_armed) { rp_leave_armed = 1; ui_set_value(it, "toucher encore"); return; }
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!rp_leave_armed) { rp_leave_armed = 1; ui_set_value(it, TR("toucher encore", "touch again")); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     mc_leave_channel(rp_chan);
-    toast("Canal quitté");
+    toast(TR("Canal quitté", "Left the channel"));
     rp_list = 0;
     ui_back();                                       /* this page, */
     if(ch_page) ui_back();                           /* and the chat under it */
@@ -1357,45 +1383,52 @@ static void rp_build(void)
     char v[64];
     lv_obj_t *it;
     if(rp_chan >= 0) {
-        ui_list_note(rp_list, "Région de ce canal");
-        snprintf(v, sizeof(v), "%s%s%s", !*cur ? LV_SYMBOL_OK "  " : "", mc.region[0] ? "#" : "aucune", mc.region);
-        it = click_item(rp_list, ICON_TOWER, "Comme la radio", v, rp_click, (void *)(intptr_t)-1);
-        click_item(rp_list, ICON_GLOBE, "Aucune : tout le réseau", *cur == '-' ? LV_SYMBOL_OK : "", rp_click, (void *)(intptr_t)-2);
+        ui_list_note(rp_list, TR("Région de ce canal", "Region of this channel"));
+        snprintf(v, sizeof(v), "%s%s%s", !*cur ? LV_SYMBOL_OK "  " : "", mc.region[0] ? "#" : TR("aucune", "none"), mc.region);
+        it = click_item(rp_list, ICON_TOWER, TR("Comme la radio", "Same as the radio"), v, rp_click, (void *)(intptr_t)-1);
+        click_item(rp_list, ICON_GLOBE, TR("Aucune : tout le réseau", "None: whole network"), *cur == '-' ? LV_SYMBOL_OK : "", rp_click, (void *)(intptr_t)-2);
     } else
-        click_item(rp_list, ICON_GLOBE, "Aucune : tout le réseau", !*cur ? LV_SYMBOL_OK : "", rp_click, (void *)(intptr_t)-1);
+        click_item(rp_list, ICON_GLOBE, TR("Aucune : tout le réseau", "None: whole network"), !*cur ? LV_SYMBOL_OK : "", rp_click, (void *)(intptr_t)-1);
     for(int i = 0; i < mc.nregions; i++) {
         mc_region_t *r = &mc.regions[i];
         char n[40], info[48] = "";
         snprintf(n, sizeof(n), "#%s", r->name);
-        if(r->nrep) snprintf(info, sizeof(info), "%d relais", r->nrep);
+        if(r->nrep) snprintf(info, sizeof(info), TR("%d relais", "%d repeater%s"), r->nrep, r->nrep > 1 ? "s" : "");
         if(r->heard && SCR_W < 480 && r->nrep) ;           /* small screen: the short form */
-        else if(r->heard) snprintf(info + strlen(info), sizeof(info) - strlen(info), "%sentendue %lu×", info[0] ? " · " : "", (unsigned long)r->heard);
+        else if(r->heard) snprintf(info + strlen(info), sizeof(info) - strlen(info), TR("%sentendue %lu×", "%sheard %lu×"), info[0] ? " · " : "", (unsigned long)r->heard);
         if(!info[0] && (r->src & MC_RG_RADIO)) strcpy(info, "radio");
         snprintf(v, sizeof(v), "%s%s", strcasecmp(r->name, cur) ? "" : LV_SYMBOL_OK "  ", info);
         click_item(rp_list, r->src & MC_RG_REPEATER ? ICON_TOWER : ICON_PIN, n, v, rp_click, (void *)(intptr_t)i);
     }
-    click_item(rp_list, LV_SYMBOL_PLUS, "Nouvelle région…", "", rp_new, 0);
-    if(mc.disc_active && !mc.disc_phase) snprintf(v, sizeof(v), "recherche…");
-    else if(mc.disc_active) snprintf(v, sizeof(v), "en cours %d/%d", mc.disc_done, mc.disc_total);
-    else if(mc.disc_total) snprintf(v, sizeof(v), "%d réponse%s", mc.disc_answers, mc.disc_answers > 1 ? "s" : "");
+    click_item(rp_list, LV_SYMBOL_PLUS, TR("Nouvelle région…", "New region…"), "", rp_new, 0);
+    if(mc.disc_active && !mc.disc_phase) snprintf(v, sizeof(v), "%s", TR("recherche…", "searching…"));
+    else if(mc.disc_active) snprintf(v, sizeof(v), TR("en cours %d/%d", "running %d/%d"), mc.disc_done, mc.disc_total);
+    else if(mc.disc_total) snprintf(v, sizeof(v), TR("%d réponse%s", "%d answer%s"), mc.disc_answers, mc.disc_answers > 1 ? "s" : "");
     else v[0] = 0;
-    click_item(rp_list, ICON_COMPASS, "Découvrir les régions", v, rp_discover, 0);
+    click_item(rp_list, ICON_COMPASS, TR("Découvrir les régions", "Discover regions"), v, rp_discover, 0);
     if(rp_chan >= 0) {
-        ui_list_note(rp_list, "Canal");
+        ui_list_note(rp_list, TR("Canal", "Channel"));
         int nm = 0;
         mc_conv_t c = { 0, (uint8_t)rp_chan, { 0 } };
         for(int i = 0; i < mc.nmsgs; i++) if(mc_conv_eq(&mc_msg_at(i)->conv, &c)) nm++;
         snprintf(v, sizeof(v), "%d", nm);
-        ui_list_item(rp_list, ICON_COMMENTS, "Messages gardés", v);
-        if(rp_chan > 0) click_item(rp_list, LV_SYMBOL_TRASH, "Quitter ce canal", "", rp_leave, 0);
-        ui_list_note(rp_list, "Vos messages dans ce canal partent avec cette région : seuls les répéteurs qui la "
-                              "connaissent les relaient. Les messages reçus affichent la leur (« région inconnue » "
-                              "si elle n'est pas dans la liste).");
+        ui_list_item(rp_list, ICON_COMMENTS, TR("Messages gardés", "Messages kept"), v);
+        if(rp_chan > 0) click_item(rp_list, LV_SYMBOL_TRASH, TR("Quitter ce canal", "Leave this channel"), "", rp_leave, 0);
+        ui_list_note(rp_list, TR("Vos messages dans ce canal partent avec cette région : seuls les répéteurs qui la "
+                                 "connaissent les relaient. Les messages reçus affichent la leur (« région inconnue » "
+                                 "si elle n'est pas dans la liste).",
+                                 "Your messages in this channel go out with this region: only the repeaters that "
+                                 "know it pass them on. Received messages show theirs (\"unknown region\" "
+                                 "when it is not in the list)."));
     } else
-        ui_list_note(rp_list, "Avec une région, vos messages en flood (canaux, annonces, privés sans chemin) ne sont "
-                              "répétés que par les répéteurs de cette région. Réglage enregistré dans la radio. "
-                              "« Découvrir » demande leurs régions aux relais joignables en direct (chemin connu ou "
-                              "annonce récente, 12 au plus) ; la liste est gardée dans la mémoire du TomTom.");
+        ui_list_note(rp_list, TR("Avec une région, vos messages en flood (canaux, annonces, privés sans chemin) ne sont "
+                                 "répétés que par les répéteurs de cette région. Réglage enregistré dans la radio. "
+                                 "« Découvrir » demande leurs régions aux relais joignables en direct (chemin connu ou "
+                                 "annonce récente, 12 au plus) ; la liste est gardée dans la mémoire du TomTom.",
+                                 "With a region, your flood messages (channels, adverts, private messages without a path) "
+                                 "are only repeated by the repeaters of that region. Saved in the radio. "
+                                 "\"Discover\" asks the repeaters reachable directly (known path or recent advert, "
+                                 "12 at most) for their regions; the list is kept in the TomTom's memory."));
     lv_obj_update_layout(rp_list);
     lv_obj_scroll_to_y(rp_list, y, LV_ANIM_OFF);
 }
@@ -1410,10 +1443,13 @@ static void disc_watch(void)
     int nr = 0;
     for(int i = 0; i < mc.nregions; i++) if(mc.regions[i].nrep) nr++;
     char b[96];
-    if(!mc.disc_total) snprintf(b, sizeof(b), ICON_COMPASS "  Aucun des %d relais n'est joignable en direct (chemin ou annonce récente)", mc.disc_reps);
-    else if(mc.disc_answers) snprintf(b, sizeof(b), ICON_COMPASS "  %d relais sur %d ont répondu : %d région%s",
+    if(!mc.disc_total) snprintf(b, sizeof(b), TR(ICON_COMPASS "  Aucun des %d relais n'est joignable en direct (chemin ou annonce récente)",
+                                         ICON_COMPASS "  None of the %d repeaters can be reached directly (path or recent advert)"), mc.disc_reps);
+    else if(mc.disc_answers) snprintf(b, sizeof(b), TR(ICON_COMPASS "  %d relais sur %d ont répondu : %d région%s",
+                                                                 ICON_COMPASS "  %d of %d repeaters answered: %d region%s"),
                                       mc.disc_answers, mc.disc_total, nr, nr > 1 ? "s" : "");
-    else snprintf(b, sizeof(b), ICON_COMPASS "  Aucune réponse des %d relais interrogés (hors de portée, ou firmware trop ancien)", mc.disc_total);
+    else snprintf(b, sizeof(b), TR(ICON_COMPASS "  Aucune réponse des %d relais interrogés (hors de portée, ou firmware trop ancien)",
+                                    ICON_COMPASS "  No answer from the %d repeaters asked (out of range, or firmware too old)"), mc.disc_total);
     toast(b);
 }
 
@@ -1428,7 +1464,7 @@ static char rp_title[48];
 static void open_region_page(int chan)
 {
     rp_chan = chan;
-    if(chan < 0) snprintf(rp_title, sizeof(rp_title), "Région de la radio");
+    if(chan < 0) snprintf(rp_title, sizeof(rp_title), "%s", TR("Région de la radio", "Radio region"));
     else snprintf(rp_title, sizeof(rp_title), "%s", mc.channels[chan].name);
     lv_obj_t *p = ui_push_page(rp_title, rp_tick);
     lv_obj_add_event_cb(p, rp_deleted, LV_EVENT_DELETE, 0);
@@ -1442,7 +1478,7 @@ static void open_chan_page(int chan) { if(chan >= 0 && chan < MC_MAX_CHANNELS &&
 static void open_regions(lv_event_t *e)
 {
     (void)e;
-    if(!mc.region_ok) { toast(mc.connected ? "Firmware de la radio sans régions" : "Radio non connectée"); return; }
+    if(!mc.region_ok) { toast(mc.connected ? TR("Firmware de la radio sans régions", "The radio firmware has no regions") : TR(TR("Radio non connectée", "Radio not connected"), "Radio not connected")); return; }
     open_region_page(-1);
 }
 
@@ -1479,34 +1515,36 @@ static void radio_fill(lv_obj_t *l)
     radio_card(l);
     r_was_connected = mc.connected;
     r_conn = ui_list_item(l, ICON_TOWER, "Radio", "");
-    r_name = click_item(l, ICON_USER, "Nom", "", r_name_cb, 0);
-    ui_list_note(l, "Annonces et portée");
-    click_item(l, ICON_TOWER, "Annonce à tout le réseau", "", r_adv_cb, (void *)1);
-    click_item(l, LV_SYMBOL_WIFI, "Annonce aux voisins (0 saut)", "", r_adv_cb, (void *)0);
-    r_region = click_item(l, ICON_PIN, "Région", "", open_regions, 0);
-    ui_list_switch(l, ICON_PIN, "Position GPS dans les annonces", settings.mesh_gps, r_gps_cb);
+    r_name = click_item(l, ICON_USER, TR("Nom", "Name"), "", r_name_cb, 0);
+    ui_list_note(l, TR("Annonces et portée", "Adverts and range"));
+    click_item(l, ICON_TOWER, TR("Annonce à tout le réseau", "Advert to the whole network"), "", r_adv_cb, (void *)1);
+    click_item(l, LV_SYMBOL_WIFI, TR("Annonce aux voisins (0 saut)", "Advert to neighbours (0 hop)"), "", r_adv_cb, (void *)0);
+    r_region = click_item(l, ICON_PIN, TR("Région", "Region"), "", open_regions, 0);
+    ui_list_switch(l, ICON_PIN, TR("Position GPS dans les annonces", "GPS position in adverts"), settings.mesh_gps, r_gps_cb);
     ui_list_note(l, "Radio");
     lv_obj_t *v;
-    lv_obj_t *sl = ui_list_slider(l, LV_SYMBOL_CHARGE, "Puissance d'émission", -9, mc.max_tx ? mc.max_tx : 22,
+    lv_obj_t *sl = ui_list_slider(l, LV_SYMBOL_CHARGE, TR("Puissance d'émission", "Transmit power"), -9, mc.max_tx ? mc.max_tx : 22,
                                   mc.tx_power, r_pow_cb, &v);
     lv_label_set_text_fmt(v, "%d dBm", mc.tx_power);
     lv_obj_add_event_cb(sl, r_pow_rel, LV_EVENT_RELEASED, 0);
-    r_freq = ui_list_item(l, ICON_NETWORK, "Fréquence", "");
-    r_mod = ui_list_item(l, ICON_SLIDERS, "Modulation", "");
-    ui_list_note(l, "Bluetooth de la radio");
-    r_pin = ui_list_item(l, LV_SYMBOL_BLUETOOTH, "Code PIN", "");
-    click_item(l, LV_SYMBOL_REFRESH, "Nouveau code PIN", "", r_pin_cb, 0);
-    ui_list_note(l, "Messages");
-    ui_list_switch(l, LV_SYMBOL_BELL, "Son : privés et réponses", settings.mesh_sound, r_sound_cb);
-    click_item(l, LV_SYMBOL_LOOP, "Resynchroniser contacts et canaux", "", r_sync_cb, 0);
-    ui_list_note(l, "Appareil");
-    r_model = ui_list_item(l, ICON_CHIP, "Modèle", "");
-    r_fw = ui_list_item(l, ICON_INFO, "Firmware", "");
-    r_bat = ui_list_item(l, LV_SYMBOL_BATTERY_FULL, "Batterie radio", "—");
-    r_stat = ui_list_item(l, ICON_CHART, "Trames", "");
-    click_item(l, LV_SYMBOL_POWER, "Redémarrer la radio", "", r_reboot_cb, 0);
-    ui_list_note(l, "Compagnon MeshCore sur " MC_DEV " (115200 bauds). Le Bluetooth de la radio peut rester actif, "
-                    "mais un seul appareil doit relever les messages.");
+    r_freq = ui_list_item(l, ICON_NETWORK, TR("Fréquence", "Frequency"), "");
+    r_mod = ui_list_item(l, ICON_SLIDERS, TR("Modulation", "Modulation"), "");
+    ui_list_note(l, TR("Bluetooth de la radio", "Radio Bluetooth"));
+    r_pin = ui_list_item(l, LV_SYMBOL_BLUETOOTH, TR("Code PIN", "PIN code"), "");
+    click_item(l, LV_SYMBOL_REFRESH, TR("Nouveau code PIN", "New PIN code"), "", r_pin_cb, 0);
+    ui_list_note(l, TR("Messages", "Messages"));
+    ui_list_switch(l, LV_SYMBOL_BELL, TR("Son : privés et réponses", "Sound: private messages and replies"), settings.mesh_sound, r_sound_cb);
+    click_item(l, LV_SYMBOL_LOOP, TR("Resynchroniser contacts et canaux", "Resync contacts and channels"), "", r_sync_cb, 0);
+    ui_list_note(l, TR("Appareil", "Device"));
+    r_model = ui_list_item(l, ICON_CHIP, TR("Modèle", "Model"), "");
+    r_fw = ui_list_item(l, ICON_INFO, TR("Firmware", "Firmware"), "");
+    r_bat = ui_list_item(l, LV_SYMBOL_BATTERY_FULL, TR("Batterie radio", "Radio battery"), "—");
+    r_stat = ui_list_item(l, ICON_CHART, TR("Trames", "Frames"), "");
+    click_item(l, LV_SYMBOL_POWER, TR("Redémarrer la radio", "Restart the radio"), "", r_reboot_cb, 0);
+    ui_list_note(l, TR("Compagnon MeshCore sur " MC_DEV " (115200 bauds). Le Bluetooth de la radio peut rester actif, "
+                       "mais un seul appareil doit relever les messages.",
+                       "MeshCore companion on " MC_DEV " (115200 baud). The radio's Bluetooth can stay on, "
+                       "but only one device should fetch the messages."));
     r_tick();
 }
 
@@ -1548,20 +1586,23 @@ static void join_done(const char *t)
     snprintf(n, sizeof(n), "#%s", t);
     for(char *q = n; *q; q++) if(*q >= 'A' && *q <= 'Z') *q += 32;   /* hashtag channels are lower case */
     if(strlen(n) < 2) return;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     int i = mc_join_channel(n);
     char b[64];
-    if(i < 0) snprintf(b, sizeof(b), "Plus de place pour un canal");
-    else snprintf(b, sizeof(b), ICON_HASH "  Canal %s ajouté", n);
+    if(i < 0) snprintf(b, sizeof(b), "%s", TR("Plus de place pour un canal", "No room for another channel"));
+    else snprintf(b, sizeof(b), TR(ICON_HASH "  Canal %s ajouté", ICON_HASH "  Channel %s added"), n);
     toast(b);
 }
 
 static void join_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
-    edit_text("Rejoindre un canal", "#", 31, "Canal public par mot-clé : #landes, #test… La clé vient du nom, "
-              "comme dans l'appli MeshCore. Les canaux privés s'ajoutent depuis le téléphone.", join_done);
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    edit_text(TR(TR("Rejoindre un canal", "Join a channel"), "Join a channel"), "#", 31,
+              TR("Canal public par mot-clé : #landes, #test… La clé vient du nom, "
+                 "comme dans l'appli MeshCore. Les canaux privés s'ajoutent depuis le téléphone.",
+                 "Public hashtag channel: #london, #test… The key comes from the name, "
+                 "as in the MeshCore app. Private channels are added from the phone."), join_done);
 }
 
 /* ---------------------------------------------------------------- quick search */
@@ -1655,14 +1696,14 @@ static void search_row(void)
     lv_obj_set_style_radius(p, 15, 0);
     lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(p, search_open, LV_EVENT_CLICKED, 0);
-    lv_obj_t *l = ui_label(p, &tt_font_14, COL_DIM, ICON_SEARCH "  Rechercher");
+    lv_obj_t *l = ui_label(p, &tt_font_14, COL_DIM, TR(ICON_SEARCH "  Rechercher", ICON_SEARCH "  Search"));
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);
 }
 
 static void no_match(void)
 {
     char b[64];
-    snprintf(b, sizeof(b), "Rien pour « %s »", m_query);
+    snprintf(b, sizeof(b), TR("Rien pour « %s »", "Nothing for \"%s\""), m_query);
     ui_list_note(m_list, b);
 }
 
@@ -1709,11 +1750,13 @@ static void build_chats(void)
     if(n) search_row();
     if(!n) {
         if(mc.connected) {
-            empty_note(m_list, ICON_COMMENTS, "Aucun canal", "Rejoignez un canal #mot-clé ci-dessous, ou depuis l'appli du téléphone.");
-            click_item(m_list, LV_SYMBOL_PLUS, "Rejoindre un canal", "", join_cb, 0);
+            empty_note(m_list, ICON_COMMENTS, TR("Aucun canal", "No channel"), TR("Rejoignez un canal #mot-clé ci-dessous, ou depuis l'appli du téléphone.",
+                                                                       "Join a #hashtag channel below, or from the phone app."));
+            click_item(m_list, LV_SYMBOL_PLUS, TR("Rejoindre un canal", "Join a channel"), "", join_cb, 0);
         }
-        else empty_note(m_list, ICON_TOWER, "Radio MeshCore non détectée",
-                        "Compagnon attendu sur " MC_DEV " à 115200 bauds (firmware companion_radio_serial).");
+        else empty_note(m_list, ICON_TOWER, TR("Radio MeshCore non détectée", "No MeshCore radio found"),
+                        TR("Compagnon attendu sur " MC_DEV " à 115200 bauds (firmware companion_radio_serial).",
+                           "Companion expected on " MC_DEV " at 115200 baud (companion_radio_serial firmware)."));
         return;
     }
     int shown = 0;
@@ -1724,11 +1767,11 @@ static void build_chats(void)
         const mc_msg_t *m = r->last >= 0 ? mc_msg_at(r->last) : 0;
         char sub[MC_TEXT_MAX + 40], tm[16] = "";
         if(m) {
-            if(m->out) snprintf(sub, sizeof(sub), "Vous : %s", m->text);
-            else if(!m->conv.is_dm && m->from[0]) snprintf(sub, sizeof(sub), "%s : %s", m->from, m->text);
+            if(m->out) snprintf(sub, sizeof(sub), TR("Vous : %s", "You: %s"), m->text);
+            else if(!m->conv.is_dm && m->from[0]) snprintf(sub, sizeof(sub), TR("%s : %s", "%s: %s"), m->from, m->text);
             else snprintf(sub, sizeof(sub), "%s", m->text);
             fmt_time(tm, sizeof(tm), m->ts, 1);
-        } else strcpy(sub, "Aucun message");
+        } else strcpy(sub, TR("Aucun message", "No message"));
         const char *name = mc_conv_name(&r->c);
         uint16_t unread = r->unread;
         lv_obj_t *rw;
@@ -1741,16 +1784,16 @@ static void build_chats(void)
         lv_obj_add_event_cb(rw, conv_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
     if(!shown) no_match();
-    if(mc.connected && !m_query[0]) click_item(m_list, LV_SYMBOL_PLUS, "Rejoindre un canal #…", "", join_cb, 0);
+    if(mc.connected && !m_query[0]) click_item(m_list, LV_SYMBOL_PLUS, TR("Rejoindre un canal #…", "Join a #channel…"), "", join_cb, 0);
 }
 
 static void nb_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
-    if(mc.nb_active) { toast("Écoute des relais en cours…"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    if(mc.nb_active) { toast(TR("Écoute des relais en cours…", "Already listening for repeaters…")); return; }
     mc_discover_neighbours();
-    toast(LV_SYMBOL_WIFI "  Appel aux relais à portée (sans flood)…");
+    toast(TR(LV_SYMBOL_WIFI "  Appel aux relais à portée (sans flood)…", LV_SYMBOL_WIFI "  Calling repeaters in range (no flood)…"));
 }
 
 static void build_contacts(int repeaters)
@@ -1774,17 +1817,18 @@ static void build_contacts(int repeaters)
     if(total) search_row();
     if(repeaters && !m_query[0]) {
         char v[32] = "";
-        if(mc.nb_active) snprintf(v, sizeof(v), "écoute… %d", mc.nb_found);
-        else if(mc.nb_found) snprintf(v, sizeof(v), "%d trouvé%s%s", mc.nb_found, mc.nb_found > 1 ? "s" : "",
-                                      mc.nb_new ? " (nouveaux ajoutés)" : "");
+        if(mc.nb_active) snprintf(v, sizeof(v), TR("écoute… %d", "listening… %d"), mc.nb_found);
+        else if(mc.nb_found) snprintf(v, sizeof(v), TR("%d trouvé%s%s", "%d found%s%s"), mc.nb_found, LANG_IS_FR && mc.nb_found > 1 ? "s" : "",
+                                      mc.nb_new ? TR(" (nouveaux ajoutés)", " (new ones added)") : "");
         else v[0] = 0;
-        click_item(m_list, LV_SYMBOL_WIFI, "Relais à portée", v, nb_cb, 0);
+        click_item(m_list, LV_SYMBOL_WIFI, TR("Relais à portée", "Repeaters in range"), v, nb_cb, 0);
     }
     if(total && !n) { no_match(); return; }
     if(!n) {
         empty_note(m_list, repeaters ? ICON_TOWER : ICON_USERS,
-                   repeaters ? "Aucun répéteur connu" : "Aucun contact",
-                   mc.connected ? "Ils apparaissent quand leurs annonces sont reçues." : "Radio non connectée.");
+                   repeaters ? TR("Aucun répéteur connu", "No known repeater") : TR("Aucun contact", "No contact"),
+                   mc.connected ? TR("Ils apparaissent quand leurs annonces sont reçues.", "They show up when their adverts are received.")
+                                : TR("Radio non connectée.", "Radio not connected."));
         return;
     }
     for(int i = 0; i < n && i < MAX_ROWS; i++) {
@@ -1792,7 +1836,7 @@ static void build_contacts(int repeaters)
         char sub[80], ago[32];
         fmt_ago(ago, sizeof(ago), seen(c));
         char nb[24] = "";
-        if(c->nb_at && tz_now_utc() - c->nb_at < 3600) snprintf(nb, sizeof(nb), "à portée, SNR %d · ", c->nb_snr4 / 4);
+        if(c->nb_at && tz_now_utc() - c->nb_at < 3600) snprintf(nb, sizeof(nb), TR("à portée, SNR %d · ", "in range, SNR %d · "), c->nb_snr4 / 4);
         snprintf(sub, sizeof(sub), "%s%s%s%s%s", nb, repeaters && !nb[0] ? type_name(c->type) : "", repeaters && !nb[0] ? " · " : "",
                  hops_txt(c->path_len), ago[0] ? " · " : "");
         strncat(sub, ago, sizeof(sub) - strlen(sub) - 1);
@@ -1807,7 +1851,7 @@ static void build_contacts(int repeaters)
         lv_obj_add_event_cb(rw, contact_long, LV_EVENT_LONG_PRESSED, c);
     }
     if(n > MAX_ROWS) {
-        char b[48]; snprintf(b, sizeof(b), "… et %d autres", n - MAX_ROWS);
+        char b[48]; snprintf(b, sizeof(b), TR("… et %d autres", "… and %d more"), n - MAX_ROWS);
         ui_list_note(m_list, b);
     }
 }
@@ -1821,12 +1865,12 @@ static void tabs_update(void)
     }
     char b[48];
     int big = SCR_W >= 480;
-    if(unread) snprintf(b, sizeof(b), ICON_COMMENTS "  %s%d", big ? "Discussions " : "", unread);
-    else snprintf(b, sizeof(b), ICON_COMMENTS "%s", big ? "  Discussions" : "");
+    if(unread) snprintf(b, sizeof(b), ICON_COMMENTS "  %s%d", big ? TR("Discussions ", "Chats ") : "", unread);
+    else snprintf(b, sizeof(b), ICON_COMMENTS "%s", big ? TR("  Discussions", "  Chats") : "");
     lv_label_set_text(m_tab_lbl[0], b);
     snprintf(b, sizeof(b), ICON_USER "  %s%d", big ? "Contacts " : "", nct);
     lv_label_set_text(m_tab_lbl[1], b);
-    snprintf(b, sizeof(b), ICON_TOWER "  %s%d", big ? "Relais " : "", nrp);
+    snprintf(b, sizeof(b), ICON_TOWER "  %s%d", big ? TR("Relais ", "Relays ") : "", nrp);
     lv_label_set_text(m_tab_lbl[2], b);
     /* Radio tab: its dot says connected or not */
     lv_obj_set_style_bg_color(m_tdot, mc.connected ? COL_OK : COL_BAD, 0);
@@ -1840,14 +1884,14 @@ static void head_update(void)
 {
     if(!m_dot) return;
     lv_obj_set_style_bg_color(m_dot, mc.connected ? COL_OK : COL_BAD, 0);
-    lv_label_set_text(m_name, mc.connected ? (mc.name[0] ? mc.name : "Radio MeshCore") : "Radio non connectée");
+    lv_label_set_text(m_name, mc.connected ? (mc.name[0] ? mc.name : TR("Radio MeshCore", "MeshCore radio")) : TR(TR("Radio non connectée", "Radio not connected"), "Radio not connected"));
     char b[96];
     if(mc.connected && mc.freq_khz) {
         int bw = mc.bw_hz / 100;              /* tenths of kHz */
-        snprintf(b, sizeof(b), "%lu,%03lu MHz · SF%d · %d,%d kHz", (unsigned long)(mc.freq_khz / 1000),
+        snprintf(b, sizeof(b), TR("%lu,%03lu MHz · SF%d · %d,%d kHz", "%lu.%03lu MHz · SF%d · %d.%d kHz"), (unsigned long)(mc.freq_khz / 1000),
                  (unsigned long)(mc.freq_khz % 1000), mc.sf, bw / 10, bw % 10);
         if(mc.batt_mv > 0) {
-            char v[24]; snprintf(v, sizeof(v), " · %d,%02d V", mc.batt_mv / 1000, mc.batt_mv % 1000 / 10);
+            char v[24]; snprintf(v, sizeof(v), TR(" · %d,%02d V", " · %d.%02d V"), mc.batt_mv / 1000, mc.batt_mv % 1000 / 10);
             strncat(b, v, sizeof(b) - strlen(b) - 1);
         }
     } else snprintf(b, sizeof(b), "%s", mc.status[0] ? mc.status : "…");
@@ -1882,9 +1926,9 @@ static void tab_cb(lv_event_t *e)
 static void advert_cb(lv_event_t *e)
 {
     (void)e;
-    if(!mc.connected) { toast("Radio non connectée"); return; }
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
     mc_send_advert(1);
-    toast(ICON_TOWER "  Annonce envoyée");
+    toast(TR(ICON_TOWER "  Annonce envoyée", ICON_TOWER "  Advert sent"));
 }
 
 /* the radio's queue being read: a pill at the bottom of the page, the count in the status bar */
@@ -1899,8 +1943,8 @@ int mesh_syncing(void)
 void mesh_sync_done(int n, int notable)
 {
     char b[96];
-    if(notable) snprintf(b, sizeof(b), LV_SYMBOL_REFRESH "  %d messages reçus, dont %d pour vous", n + 1, notable);
-    else snprintf(b, sizeof(b), LV_SYMBOL_REFRESH "  %d messages reçus pendant l'absence", n + 1);
+    if(notable) snprintf(b, sizeof(b), TR(LV_SYMBOL_REFRESH "  %d messages reçus, dont %d pour vous", LV_SYMBOL_REFRESH "  %d messages received, %d for you"), n + 1, notable);
+    else snprintf(b, sizeof(b), TR(LV_SYMBOL_REFRESH "  %d messages reçus pendant l'absence", LV_SYMBOL_REFRESH "  %d messages received while away"), n + 1);
     toast(b);
     if(notable && settings.mesh_sound) audio_cmd(ACMD_CHIME, 0);
 }
@@ -1911,7 +1955,8 @@ static void sync_update(void)
     int n = mesh_syncing();
     if(!n) { lv_obj_add_flag(m_sync, LV_OBJ_FLAG_HIDDEN); return; }
     char b[64];
-    snprintf(b, sizeof(b), SCR_W >= 480 ? LV_SYMBOL_REFRESH "  Synchronisation des messages… %d" : LV_SYMBOL_REFRESH "  Synchro… %d", n);
+    snprintf(b, sizeof(b), SCR_W >= 480 ? TR(LV_SYMBOL_REFRESH "  Synchronisation des messages… %d", LV_SYMBOL_REFRESH "  Syncing messages… %d")
+                                     : TR(LV_SYMBOL_REFRESH "  Synchro… %d", LV_SYMBOL_REFRESH "  Sync… %d"), n);
     lv_label_set_text(lv_obj_get_child(m_sync, 0), b);
     lv_obj_remove_flag(m_sync, LV_OBJ_FLAG_HIDDEN);
 }
@@ -1971,7 +2016,7 @@ static void mesh_build(lv_obj_t *page)
     m_sta = lv_textarea_create(m_sbar);
     lv_textarea_set_one_line(m_sta, 1);
     lv_textarea_set_max_length(m_sta, sizeof(m_query) - 1);
-    lv_textarea_set_placeholder_text(m_sta, "Nom à chercher…");
+    lv_textarea_set_placeholder_text(m_sta, TR("Nom à chercher…", "Name to search…"));
     lv_obj_set_size(m_sta, SCR_W - 60, 32);
     lv_obj_align(m_sta, LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_set_style_text_font(m_sta, &tt_font_14, 0);
@@ -2031,7 +2076,7 @@ static void mesh_tick(void)
 
 static void mesh_show(void) { mc_hist_check(); m_gen = ~0u; mesh_tick(); }
 
-const app_t app_mesh = { ICON_COMMENTS, "MeshCore", 0x7c3aed, mesh_build, mesh_tick, mesh_show };
+const app_t app_mesh = { ICON_COMMENTS, "MeshCore", "MeshCore", 0x7c3aed, mesh_build, mesh_tick, mesh_show };
 
 static void sim_dm_timer(lv_timer_t *t)
 {

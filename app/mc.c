@@ -12,6 +12,7 @@
  * same tables.
  */
 #include "mc.h"
+#include "i18n.h"
 #include "hw.h"
 #include "tz.h"
 #include "tt_sys.h"
@@ -107,7 +108,7 @@ static char dev[64] = MC_DEV;
 static void port_open(void)
 {
     fd = tt_open(dev, TT_O_RDWR | TT_O_NOCTTY | TT_O_NONBLOCK);
-    if(fd < 0) { snprintf(mc.status, sizeof(mc.status), "%s indisponible", dev); return; }
+    if(fd < 0) { snprintf(mc.status, sizeof(mc.status), TR("%s indisponible", "%s unavailable"), dev); return; }
     struct mc_termios t;
     if(tt_ioctl(fd, TCGETS, (long)&t) < 0) memset(&t, 0, sizeof(t));
     t.c_iflag = 0; t.c_oflag = 0; t.c_lflag = 0;
@@ -115,7 +116,7 @@ static void port_open(void)
     t.c_cc[5] = 0; t.c_cc[6] = 0;            /* VTIME, VMIN: non-blocking reads */
     tt_ioctl(fd, TCSETS, (long)&t);
     tt_ioctl(fd, TCFLSH, 2);                  /* TCIOFLUSH */
-    snprintf(mc.status, sizeof(mc.status), "recherche de la radio…");
+    snprintf(mc.status, sizeof(mc.status), "%s", TR("recherche de la radio…", "looking for the radio…"));
 }
 
 /* ------------------------------------------------------------ messages */
@@ -163,7 +164,7 @@ const char *mc_conv_name(const mc_conv_t *c)
     static char buf[40];
     if(!c->is_dm) {
         if(c->chan < MC_MAX_CHANNELS && mc.channels[c->chan].used) return mc.channels[c->chan].name;
-        snprintf(buf, sizeof(buf), "Canal %d", c->chan);
+        snprintf(buf, sizeof(buf), TR("Canal %d", "Channel %d"), c->chan);
         return buf;
     }
     mc_contact_t *ct = mc_contact_by_prefix(c->key);
@@ -565,7 +566,7 @@ const char *mc_msg_region(const mc_msg_t *m)
         snprintf(b, sizeof(b), "#%s", mc.regions[m->region - 2].name);
         return b;
     }
-    return m->region == MC_REG_OTHER ? "région inconnue" : "";
+    return m->region == MC_REG_OTHER ? TR("région inconnue", "unknown region") : "";
 }
 
 /* code of a packet for a region (MeshCore TransportKey::calcTransportCode) */
@@ -829,7 +830,7 @@ static void on_connected(void)
     pos_at = 0;
     mc.connected = 1;
     timeouts = 0;
-    snprintf(mc.status, sizeof(mc.status), "radio connectée");
+    snprintf(mc.status, sizeof(mc.status), "%s", TR("radio connectée", "radio connected"));
     uint8_t b[32];
     memset(b, 0, 8);
     b[0] = CMD_APP_START; b[1] = APP_PROTO_VER;
@@ -968,7 +969,7 @@ static void on_frame(const uint8_t *f, int len)
             if(!tz_clock_valid() && !gps.valid && t > 1735689600u) {    /* radio's clock is plausible (> 2025) */
                 struct tt_timeval tv = { (long)t, 0 };
                 tt_settimeofday(&tv);
-                snprintf(mc.status, sizeof(mc.status), "heure réglée par la radio");
+                snprintf(mc.status, sizeof(mc.status), "%s", TR("heure réglée par la radio", "time set by the radio"));
                 mc.time_from_radio = 1;
                 mc.gen++;
             }
@@ -1194,7 +1195,7 @@ int mc_send_text(const mc_conv_t *c, const char *text)
         wr32(b + 3, ts);
         memcpy(b + 7, text, tlen); n = 7 + tlen;
     }
-    mc_msg_t *m = msg_add(c, ts, 1, mc.name[0] ? mc.name : "moi", text, tlen);
+    mc_msg_t *m = msg_add(c, ts, 1, mc.name[0] ? mc.name : TR("moi", "me"), text, tlen);
     m->status = MC_ST_SENDING;
     if(!mc.connected) { m->status = MC_ST_FAILED; return -1; }
     const char *cr = c->is_dm ? "" : mc_chan_region(c->chan);
@@ -1473,7 +1474,7 @@ static void nb_answer(const uint8_t *f, int len)
         memset(ct, 0, sizeof(*ct));
         memcpy(ct->key, key, 32);
         ct->type = d[0] & 0x0F ? d[0] & 0x0F : MC_T_REPEATER;
-        snprintf(ct->name, sizeof(ct->name), "Relais %02x%02x%02x%02x", key[0], key[1], key[2], key[3]);
+        snprintf(ct->name, sizeof(ct->name), TR("Relais %02x%02x%02x%02x", "Repeater %02x%02x%02x%02x"), key[0], key[1], key[2], key[3]);
         mc.nb_new++;
     }
     if(add || set_path) {                            /* in range: a direct route */
@@ -1516,7 +1517,7 @@ void mc_reboot(void)
     uint8_t b[7] = { CMD_REBOOT, 'r', 'e', 'b', 'o', 'o', 't' };
     q_push(b, 7);
     mc.connected = 0;                          /* it comes back by itself: DEVICE_QUERY every 5 s */
-    snprintf(mc.status, sizeof(mc.status), "redémarrage de la radio…");
+    snprintf(mc.status, sizeof(mc.status), "%s", TR("redémarrage de la radio…", "restarting the radio…"));
     mc.gen++;
 }
 
@@ -1574,7 +1575,7 @@ void mc_init(void)
     hist_ready = 0;
     regions_load();
     chreg_load();
-    snprintf(mc.status, sizeof(mc.status), "attente de la mémoire…");
+    snprintf(mc.status, sizeof(mc.status), "%s", TR("attente de la mémoire…", "waiting for memory…"));
 }
 
 void mc_poll(void)
@@ -1640,7 +1641,7 @@ void mc_poll(void)
         if(++timeouts >= 3 && mc.connected) {
             mc.connected = 0;
             q_clear();
-            snprintf(mc.status, sizeof(mc.status), "radio perdue");
+            snprintf(mc.status, sizeof(mc.status), "%s", TR("radio perdue", "radio lost"));
             mc.gen++;
         }
     }
