@@ -442,8 +442,11 @@ int main(int argc, char **argv)
         ui_sim(sim_tab);
         ui_set_vis_mode(sim_vis);
         uint32_t t0 = tt_ms(), sim_ms = tt_file_exists("/tmp/mc-sim-dev") ? 12000 : 3500;
+        char ms[16];
+        if(tt_read_file("/tmp/mc-sim-ms", ms, sizeof(ms)) > 0) sim_ms = atoi(ms);   /* longer runs */
         while(tt_ms() - t0 < sim_ms) {
             audio_sim_step();
+            if(tt_file_exists("/tmp/mc-sim-resume")) { tt_unlink("/tmp/mc-sim-resume"); mc_resume(); }  /* fake wake-up */
             mc_poll();
             lv_timer_handler();
             tt_sleep_ms(5);

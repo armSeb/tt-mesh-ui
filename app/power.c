@@ -139,6 +139,8 @@ void pm_deep_sleep(void)
     wait_release = 1;
     reset_button();
     pm_wake();
+    extern void mc_resume(void);
+    mc_resume();
 }
 
 static void short_press(void)

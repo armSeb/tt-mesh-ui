@@ -228,6 +228,12 @@ Décision : pas d'assembleur pour l'instant.
   directs puis plus récents ; Contacts = avec conversation puis plus récents. Recherche rapide (ligne
   « Rechercher » en tête de liste → barre + clavier, filtre au fil de la frappe, sans casse ni accents).
   Icône F002 (loupe) ajoutée aux polices (tools/mkfonts.sh, ICON_SEARCH).
+- 0.9.8 (Seb, 18/12) : après une veille profonde, les messages reçus par la radio pendant la veille
+  n'étaient pas relus (le PUSH_MSG_WAITING part vers un UART suspendu et se perd). mc_resume() (appelé par
+  pm_deep_sleep au réveil, ou si l'horloge murale saute de >30 s par rapport à la monotone) : remet le
+  décodeur à zéro, donne l'heure à la radio, vide sa file (SYNC_NEXT en tête, pastille de synchro), second
+  essai 4 s après. Filet : SYNC_NEXT toutes les 2 min hors synchro. Test : fake_radio.py --lost T (messages
+  en file sans push), /tmp/mc-sim-resume (faux réveil), /tmp/mc-sim-ms (durée du simulateur).
 
 ## 0.7.0 : TomTom XL IQ Routes (Livorno)
 
