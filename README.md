@@ -1,136 +1,136 @@
-# tt-mesh-ui : système libre pour TomTom ONE et XL, construit 100 % depuis les sources
+**English** · [Français](README.fr.md)
 
-`tt-mesh-ui` transforme un TomTom ONE (2nd Edition, 4N00.005, carte « CORK », S3C2412,
-320×240) ou un TomTom XL IQ Routes (carte « Livorno », S3C2412, 480×272, 64 Mo) en petit appareil Linux à interface LVGL : bureau avec horloge, grille d'applications,
-GPS, satellites, lecteur de modules musicaux, énergie, paramètres. La suite visée est un
-compagnon [MeshCore](https://github.com/meshcore-dev/MeshCore) (LoRa).
+# tt-mesh-ui: a free system for the TomTom ONE and XL, built 100 % from source
 
-Une commande produit un `ttsystem` signé et démarrable :
+`tt-mesh-ui` turns a TomTom ONE (2nd Edition, 4N00.005, "CORK" board, S3C2412, 320×240) or a
+TomTom XL IQ Routes ("Livorno" board, S3C2412, 480×272, 64 MB) into a small Linux device with an
+LVGL touch interface: desktop with a clock, app grid, [MeshCore](https://github.com/meshcore-dev/MeshCore)
+(LoRa) messaging, OpenStreetMap vector map, GPS, satellites, tracker-module music player, energy,
+settings. The interface is available in **English and French**.
 
-* **noyau** TomTom GPL 2.6.13 (golinux-tt1114405 + patch OpenTom : cpufreq DVS, gadget USB,
-  + `patches/kernel/` : état temps réel du bouton On/Off pour l'appui long),
-  compilé avec la toolchain TomTom gcc 3.3.4 / glibc 2.3.2 (OABI) ;
-* **busybox** 1.22.1 (config OpenTom) + glibc 2.3.2 de la toolchain ;
-* **tt-mesh-ui** (LVGL 9.2 + libxmp) : binaire statique, compilé avec arm-none-eabi-gcc ;
-* `/etc/rc` de démarrage rapide, image initramfs générée sans droits root ;
-* signature TTBL (`mkttimage` d'OpenTom).
+One command builds a signed, bootable `ttsystem`:
 
-Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveurs GPL TomTom n'existent plus.
+* **kernel**: TomTom GPL 2.6.13 (golinux-tt1114405 + OpenTom patch: DVS cpufreq, USB gadget,
+  + `patches/kernel/`: On/Off button, silent UART0, XL touchscreen and backlight),
+  built with the TomTom gcc 3.3.4 / glibc 2.3.2 toolchain (OABI);
+* full **BusyBox** 1.22.1 (346 applets) + glibc 2.3.2 from the toolchain;
+* **tt-mesh-ui** (LVGL 9.2 + libxmp): a static binary built with arm-none-eabi-gcc;
+* a fast-boot `/etc/rc`, initramfs image made without root privileges;
+* TTBL signature (OpenTom's `mkttimage`).
 
-## Fonctions
+Sources are pinned and fetched from GitHub (`scripts/fetch.sh`). TomTom's GPL servers are gone.
 
-* **Bureau** : grande horloge (fuseau + heure d'été), date, raccourcis musique et GPS,
-  bouton ou glissement vers le haut pour la grille d'applications.
-* **Barre d'état** : retour, heure (toucher = bureau), volume, Bluetooth, GPS, batterie, bouton
-  Alimentation. Toucher les icônes ouvre les **réglages rapides** : luminosité, volume, GPS,
-  Bluetooth, USB, veille.
-* **Bouton On/Off** : appui court = écran éteint/allumé, appui long = menu Alimentation
-  (veille écran, éteindre = veille profonde, redémarrer). Toucher l'écran le rallume aussi.
-* **GPS** (vitesse, cap, position, DOP) et **Satellites** (vue du ciel, niveaux de signal).
-  Le GPS règle l'horloge système (UTC), recopiée dans l'horloge temps réel.
-* **Musique** : modules XM/MOD/S3M/IT de la carte SD, navigation dans les dossiers, spectre,
-  VU-mètres par voie, vue tracker.
-* **Démo** : « MAILLAGE », démo façon demoscene de 5 min 42 (11 scènes : sphère géodésique et
-  paquets, tunnel, nœuds chromés, ondes, paysage voxel, ville de cubes, particules, kaléidoscope,
-  globe maillé, générique). Tout est calculé en direct, en entiers : moteur 3D 8 bits avec palette
-  (triangles texturés / environment mapping, lignes anticrénelées, police vectorielle, rétroaction),
-  et musique jouée par un synthétiseur maison (polyBLEP, filtres, delay, réverbération) dans le
-  processus audio, image synchronisée sur ce que joue le haut-parleur. Toucher l'écran affiche les
-  images/s, toucher encore quitte. Sources : `app/demo/`.
-* **Énergie** : niveau, tension, courant de charge (broche PROG du LTC3455), consommation estimée
-  sur batterie (pente du niveau, le ONE n'a pas de capteur de courant de décharge), capacité,
-  autonomie, courbe de la dernière heure.
-* **Paramètres** : affichage, son, veille, GPS (marche/arrêt), Bluetooth, date et heure
-  (22 fuseaux, heure d'été automatique UE / USA / Australie / Nouvelle-Zélande), réseau USB,
-  à propos (version, mémoire, stockage, durée de fonctionnement...).
-* **UTF-8** partout : latin étendu, cyrillique, grec, symboles, emoji en couleur ([Twemoji](https://github.com/jdecked/twemoji), CC BY 4.0 : drapeaux, séquences ZWJ, keycaps) avec repli sur Noto Emoji monochrome.
-  La carte SD est montée avec des noms de fichiers UTF-8.
-* **Réseau USB** : Ethernet USB + telnet, TomTom en `192.168.2.10`, DHCP `192.168.2.100-102`.
+## Features
 
-## Aucun binaire TomTom
+* **Desktop**: big clock (time zone + summer time), date, music and GPS shortcuts,
+  button or swipe up for the app grid.
+* **Status bar**: back, time (touch = desktop), unread MeshCore messages, volume, Bluetooth, GPS,
+  battery, Power button. Touching the icons opens the **quick settings**: brightness, volume, GPS,
+  Bluetooth, USB, sleep.
+* **On/Off button**: short press = screen off/on, long press = Power menu
+  (screen off, power off = deep sleep, restart). Touching the screen also wakes it.
+* **MeshCore**: LoRa messaging with a companion radio wired to the TomTom's UART
+  (see [docs/meshcore.md](docs/meshcore.md)). Chats (channels and private messages), contacts,
+  repeaters, bubbles with delivery state (✓ / ✓✓, repeats), QWERTY or AZERTY keyboard with accents
+  and emoji, quick messages, regions (flood scope), repeaters in range, search, history on the SD card,
+  sync after sleep.
+* **Map**: OpenStreetMap vector maps compiled on a PC (`make map`), anti-aliased integer rendering in
+  a separate process, GPS position.
+* **GPS** (speed, heading, position, DOP) and **Satellites** (sky view, signal levels).
+  The GPS sets the system clock (UTC), copied to the real-time clock.
+* **Music**: XM/MOD/S3M/IT modules from the SD card, folder browser, spectrum, per-channel
+  VU meters, tracker view.
+* **Demo**: "MAILLAGE", a 5 min 42 demoscene-style demo (11 scenes: geodesic sphere and packets,
+  tunnel, chrome knots, waves, voxel landscape, cube city, particles, kaleidoscope, meshed globe,
+  credits). Everything is computed live, with integers: 8-bit palette 3D engine, and music played by a
+  home-made synthesizer in the audio process, the picture following what the speaker plays. Touch the
+  screen to see the frame rate, touch again to quit. Sources: `app/demo/`.
+* **Energy**: level, voltage, charge current (LTC3455 PROG pin), estimated draw on battery,
+  capacity, runtime, last hour graph.
+* **Settings**: display (brightness, touch calibration), sound, sleep, GPS, Bluetooth,
+  date and time (22 zones, automatic EU / USA / Australia / New Zealand summer time),
+  **language** (English / Français), USB network, about.
+* **UTF-8** everywhere: extended Latin, Cyrillic, Greek, symbols, colour emoji
+  ([Twemoji](https://github.com/jdecked/twemoji): flags, ZWJ sequences, keycaps).
+  The SD card is mounted with UTF-8 file names.
+* **USB network**: USB Ethernet + telnet, TomTom at `192.168.2.10`, DHCP `192.168.2.100-102`.
 
-Tout est compilé depuis les sources et peut être redistribué (GPL/LGPL/MIT/OFL).
+## Language
 
-* **Calibration du tactile** : faite par l'interface elle-même, avec les valeurs d'usine de
-  `/mnt/flash/sysfile/cal` (ou `calib.txt` sur la SD).
-* **GPS SiRF** : la puce sort directement du NMEA.
-* **GPS Global Locate** (`/proc/barcelona/gldetected` = 1, cas du ONE « CORK ») : le calcul de
-  position est fait par `gltt`, programme fermé de TomTom sans alternative libre. Il n'est pas
-  distribué : au premier démarrage, `/etc/rc` l'extrait du firmware d'origine du TomTom lui-même
-  (`ttsystem` de la mémoire interne, ou `ttsystem.orig` laissé par `make install`) et le garde dans
-  `tt-mesh-ui/gltt` sur la carte. Sans firmware d'origine, tout fonctionne sauf le GPS.
-* **GPS Broadcom BCM4750 « Barracuda »** (`gpstype` = 130, cas du XL IQ Routes) : même principe
-  avec `glgps` et `/etc/glconfig.xml`. Le `ttsystem` TomTom contient les deux démons : celui
-  d'origine d'un ONE convient aussi, copié sur le XL sous le nom `ttsystem.orig`. Les firmwares
-  modifiés qui gardent les programmes dans la mémoire (`bin/`, `9510/`) sont aussi reconnus.
-* **Bluetooth** (CSR BlueCore3) : l'initialisation libre (BCSP + BCCMD) est en cours d'écriture.
+Settings › **Langue · Language**. The interface restarts in the chosen language within a few seconds
+(key `lang=en` or `lang=fr` in `/mnt/flash/tt-mesh-ui.cfg`). A new install starts in English; a
+configuration from an earlier (French only) version stays in French. The message keyboard is QWERTY
+in English and AZERTY in French.
 
-## Installation d'une release
+## No TomTom binary
 
-1. Télécharger `ttsystem` depuis la page *Releases* du dépôt.
-2. TomTom branché en USB : renommer le `ttsystem` existant en `ttsystem.orig` (gardé pour gltt
-   et pour revenir en arrière), copier le nouveau `ttsystem` à la racine.
-3. Débrancher, appuyer sur reset. Pour revenir au firmware TomTom : remettre `ttsystem.orig`.
+Everything is built from source and can be redistributed (see [THIRD_PARTY.md](THIRD_PARTY.md)).
 
-Avec une carte SD, c'est elle qui démarre en priorité : on peut tout tester sans toucher
-à la mémoire interne.
+* **Touchscreen calibration**: done by the interface itself, from the factory values in
+  `/mnt/flash/sysfile/cal`, or calibrated again in Settings › Display.
+* **SiRF GPS**: the chip outputs NMEA directly.
+* **Global Locate GPS** (`/proc/barcelona/gldetected` = 1, the ONE "CORK"): positions are computed by
+  `gltt`, a closed TomTom program with no free alternative. It is not distributed: at first boot,
+  `/etc/rc` extracts it from the TomTom's own original firmware (`ttsystem` in the internal memory,
+  or `ttsystem.orig` left by `make install`) and keeps it in `tt-mesh-ui/gltt` on the card. Without
+  the original firmware, everything works except the GPS.
+* **Broadcom BCM4750 "Barracuda" GPS** (`gpstype` = 130, the XL IQ Routes): same with `glgps` and
+  `/etc/glconfig.xml`. A ONE's original `ttsystem` also works, copied to the XL as `ttsystem.orig`.
+  Modified firmwares that keep the programs in the memory (`bin/`, `9510/`) are found too.
+* **Bluetooth** (CSR BlueCore3): the free start-up code (BCSP + BCCMD) is being written.
 
-## Compilation (Debian / Ubuntu / Mint)
+## Installing a release
+
+1. Download `ttsystem` from the repository's *Releases* page.
+2. With the TomTom plugged in over USB: rename the existing `ttsystem` to `ttsystem.orig` (kept for
+   the GPS and to go back), copy the new `ttsystem` to the root.
+3. Unplug, press reset. To go back to the TomTom firmware: put `ttsystem.orig` back.
+
+With an SD card inserted, the card boots first: everything can be tried without touching the
+internal memory. `ttn` (in the archive) is the interface alone, which an official `ttsystem` starts
+from the root of the card instead of the navigation.
+
+## Building (Debian / Ubuntu / Mint)
 
     sudo apt install build-essential git python3 zip patch gcc-arm-none-eabi libnewlib-arm-none-eabi libc6-i386
-    make                                      # ~2 min la première fois
-    make install DEST=/media/$USER/INTERNAL   # TomTom branché en USB (sauvegarde ttsystem.orig)
+    make                                      # ~2 min the first time
+    make install DEST=/media/$USER/INTERNAL   # TomTom plugged in over USB (backs up ttsystem.orig)
     make release                              # out/tt-mesh-ui-<version>.zip + SHA256SUMS
 
-`libc6-i386` est nécessaire parce que la toolchain TomTom est en binaires x86 32 bits.
-Avec Docker : `docker build -t tt-mesh-ui-build docker/` puis
+`libc6-i386` is needed because the TomTom toolchain is made of 32-bit x86 binaries.
+With Docker: `docker build -t tt-mesh-ui-build docker/` then
 `docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) -e HOME=/tmp tt-mesh-ui-build make`.
 
-Sorties : `out/ttsystem` (image complète) et `out/ttn` (l'interface seule, qu'un ttsystem officiel
-lance depuis la racine de la carte à la place de la navigation).
+Outputs: `out/ttsystem` (the whole image) and `out/ttn` (the interface alone).
+Partial targets: `make fetch | kernel | busybox | ttui`, `make clean`, `make distclean`.
 
-Cibles partielles : `make fetch | kernel | busybox | ttui`, `make clean`, `make distclean`.
-Polices : `sh tools/mkfonts.sh src/lvgl NotoEmoji.ttf` (lv_font_conv). Emoji couleur : `python3 tools/mkemoji.py …/twemoji/assets/72x72`.
+**GitHub Actions** (`.github/workflows/build.yml`) builds every push; a `vX.Y.Z` tag publishes a
+release with `ttsystem`, the archive and the SHA-256 sums.
 
-**GitHub Actions** (`.github/workflows/build.yml`) compile chaque push ; un tag `vX.Y.Z` publie
-une release avec `ttsystem`, l'archive et les sommes SHA-256.
+## Vector maps
 
-## Cartes vectorielles (en cours)
-
-Les cartes sont compilées sur PC depuis un extrait OpenStreetMap (`.osm.pbf` de Geofabrik) :
+Maps are compiled on a PC from an OpenStreetMap extract (`.osm.pbf` from Geofabrik):
 
     pip install osmium shapely pillow
     make map PBF=mayotte-latest.osm.pbf        # -> out/mayotte-latest.ttm
-    make maprender && build/tools/maprender out/mayotte-latest.ttm view 16 45.2275 -12.7806 640 480 vue.ppm
+    python3 tools/mkmap/mkmap.py --light --lvgl src/lvgl france-latest.osm.pbf france.ttm   # whole country
 
-`tools/mkmap/mkmap.py` fait tout le travail lourd une fois pour toutes : classement des objets,
-mer reconstruite depuis le trait de côte, projection, simplification par zoom, découpe en tuiles
-de 256 px (coordonnées entières 1/16 px), noms placés et dédoublonnés, glyphes avec halo.
-Le TomTom ne fait que dessiner (`app/map/ttmap.c`, entiers uniquement, anticrénelé), avec le même
-code que `maprender` sur PC : les deux rendus sont identiques au bit près.
+Copy the `.ttm` to `tt-mesh-ui/maps/` or to the root of the SD card. Map data is © OpenStreetMap
+contributors, under the ODbL: a distributed map must say so.
+Format and rendering details: [docs/development.md](docs/development.md).
 
-Mesure sur le TomTom : `tt-mesh-ui --map-bench /mnt/sdcard/carte.ttm 16 <lon> <lat>`.
+## Documentation
 
-## Tests sur PC (qemu-arm)
+* [docs/meshcore.md](docs/meshcore.md): MeshCore companion radio (Pro Micro nRF52840 + SX1262), wiring, firmware.
+* [docs/hardware.md](docs/hardware.md): hardware notes (ONE "CORK", XL "Livorno", pins, UART).
+* [docs/development.md](docs/development.md): architecture, simulator, tests, map format, MeshCore protocol.
+* [CHANGELOG.md](CHANGELOG.md): version history.
+* [CLAUDE.md](CLAUDE.md): project rules for anyone changing it (and for Claude Code).
 
-    qemu-arm build/app/tt-mesh-ui --sim fb.raw <vue> [module.xm] [vis]   # rendu RGB565 ; fb.raw de
-    #  320*240*2 octets = ONE, 480*272*2 = XL (head -c 261120 /dev/zero > fb.raw)
-    #  vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres,
-    #         7 à propos, 8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 heure,
-    #         14 carte, 15 calibration du tactile
-    python3 tools/shot.py fb.raw capture.png
-    qemu-arm build/app/tt-mesh-ui --render module.xm out.raw 9           # décodage audio
-    qemu-arm build/app/tt-mesh-ui --demo-shot fb.raw 100000              # démo : image à t = 100 s
-    tt-mesh-ui --demo-bench [320 240 60]                                 # démo : ms/image par scène (sur l'appareil)
-    make -C tools/demo                                                   # démo sur PC : vidéo + musique
-    tools/demo/preview video 320 240 25 > f.rgb; tools/demo/preview wav > m.raw
-    ffmpeg -f rawvideo -pix_fmt rgb24 -s 320x240 -r 25 -i f.rgb -f s16le -ar 22050 -ac 1 -i m.raw demo.mp4
+## Licence
 
-## Arborescence
+tt-mesh-ui's code is under the **GNU GPL v2 or later** ([LICENSE](LICENSE)). Third-party components
+keep their own licences (kernel and BusyBox GPL v2, glibc LGPL, LVGL and libxmp MIT, fonts OFL,
+Twemoji CC BY 4.0…): see [THIRD_PARTY.md](THIRD_PARTY.md).
 
-    app/          sources de l'interface (LVGL, libxmp, appels système OABI)
-    config/       configs noyau et busybox, liste des nœuds /dev
-    patches/      correctifs du noyau
-    rootfs/etc/   rc (démarrage), passwd, udhcpd.conf...
-    tools/        mkttimage, polices, extraction/création d'images, captures
-    scripts/      fetch.sh (sources épinglées)
+TomTom is a trademark of TomTom N.V. This project is neither affiliated with nor endorsed by TomTom.

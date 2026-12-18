@@ -1,0 +1,47 @@
+[English](CHANGELOG.md) · **Français**
+
+# Historique des versions
+
+## 1.0.0 — première release publique
+
+- Interface en **anglais et en français** : Paramètres › Langue · Language. Une nouvelle installation
+  démarre en anglais, une configuration existante reste en français. Dates, nombres, points cardinaux,
+  messages rapides et clavier (QWERTY / AZERTY) suivent la langue.
+- Démo « MAILLAGE » façon demoscene (grille d'applications).
+- Documentation bilingue, `CLAUDE.md`, licence (GPL v2 ou ultérieure) et liste des composants tiers.
+
+## 0.9.x — MeshCore complet
+
+- 0.9.10 / 0.9.9 : démo « MAILLAGE » (3D, synthé maison, 5 min 42).
+- 0.9.8 : les messages reçus par la radio pendant une veille profonde sont relus au réveil.
+- 0.9.7 : relais à portée (découverte à 0 saut), classements des listes, recherche rapide.
+- 0.9.3 à 0.9.6 : région par canal, région des messages reçus, découverte des régions auprès des
+  relais joignables en direct, rejoindre / quitter un canal #mot-clé, historique de 6000 messages,
+  ligne « nouveaux messages », synchronisation visible, non-lus gardés au redémarrage.
+- 0.9.2 : BusyBox complet (346 applets).
+- 0.9.1 : emojis Twemoji en couleur (drapeaux, séquences ZWJ, keycaps), messages rapides.
+- 0.9.0 : onglet Radio, clavier AZERTY avec accents par appui long, répétitions des messages de canal,
+  régions, palette plus claire.
+
+## 0.8.x — appli MeshCore
+
+- 0.8.4 : historique MeshCore gardé au redémarrage.
+- 0.8.3 : calibration du tactile gardée dans la flash.
+- 0.8.2 : longueur de chemin MeshCore avec hash de 2 ou 3 octets.
+- 0.8.1 : emojis en couleur, réponses, son, réessais des messages privés, page Radio, heure de la radio.
+- 0.8.0 : appli MeshCore, radio compagnon sur l'UART0 (`/dev/ttySAC0`).
+
+## 0.7.x — TomTom XL IQ Routes
+
+- 0.7.5 : calibration du tactile dans Paramètres › Affichage.
+- 0.7.4 : rollover de semaine GPS du BCM4750, journal des redémarrages de glgps.
+- 0.7.1 à 0.7.3 : tactile, rétroéclairage et retour de veille de l'écran 480×272.
+- 0.7.0 : prise en charge du XL (Livorno, 480×272, GPS glgps, images noyau en premier).
+
+## 0.6.x — premières versions
+
+- 0.6.8 : noms de rue sur les cartes allégées.
+- 0.6.7 : décompresseur du noyau muet, UART0 libre pour MeshCore.
+- 0.6.4 / 0.6.3 : réseau USB par défaut, fonctionnement sans écran, sauvegarde des réglages fiabilisée.
+- 0.6.2 : carte rendue dans un processus séparé, cache de 32 tuiles, aperçus de zoom.
+- 0.6.1 : interface système libre pour le TomTom ONE (CORK), compilée depuis les sources.
