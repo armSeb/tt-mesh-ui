@@ -120,3 +120,16 @@ def osm_class(tags, kind):
     if g("natural") == "cliff":
         return "CLIFF"
     return None
+
+
+# osmium tags-filter expressions keeping everything osm_class() and mkmap's labels can use (a
+# superset: osm_class decides). Used by the split mode to drop the rest of a country extract
+# (addresses, shops, boundaries...) before cutting it. Keep in step with osm_class.
+OSMIUM_FILTER = [
+    "wr/building",
+    "wr/natural=water,wetland,wood,scrub,heath,grassland,beach,sand,bare_rock,scree,shingle,reef",
+    "w/natural=coastline,cliff", "n/natural=peak",
+    "wr/landuse", "wr/leisure", "wr/amenity=grave_yard,school,college,university,hospital,kindergarten,parking",
+    "w/waterway", "r/waterway=riverbank", "wr/aeroway=aerodrome", "w/aeroway=runway,taxiway",
+    "w/highway", "w/railway=rail,light_rail,tram,narrow_gauge", "nwr/place",
+]

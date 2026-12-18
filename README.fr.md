@@ -115,9 +115,16 @@ Les cartes sont compilées sur PC depuis un extrait OpenStreetMap (`.osm.pbf` de
 
     pip install osmium shapely pillow
     make map PBF=mayotte-latest.osm.pbf        # -> out/mayotte-latest.ttm
+    sudo apt install osmium-tool               # pour un pays entier (facultatif, plus rapide)
     python3 tools/mkmap/mkmap.py --light --lvgl src/lvgl france-latest.osm.pbf france.ttm   # pays entier
 
-Copier le `.ttm` dans `tt-mesh-ui/maps/` ou à la racine de la carte SD. Les données cartographiques
+Un pays entier est découpé en cellules converties en parallèle sur tous les cœurs, dans la mémoire
+disponible, puis fusionnées (`--jobs N`, `--mem Go` ; relancé, un calcul interrompu reprend). La
+France sur un Atom 4 cœurs avec 16 Go : environ 3 à 6 heures, avec quelque 25 Go de disque libre à
+côté de la sortie.
+
+Copier le `.ttm` dans `tt-mesh-ui/maps/` ou à la racine de la carte SD. Au-delà de 2 Go, une carte
+est en plusieurs fichiers (`france.ttm`, `france.2.ttm`...) : les copier tous, côte à côte. Les données cartographiques
 sont © les contributeurs OpenStreetMap, sous licence ODbL : une carte distribuée doit le mentionner.
 Détails du format et du rendu : [docs/development.fr.md](docs/development.fr.md).
 

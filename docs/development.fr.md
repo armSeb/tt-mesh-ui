@@ -112,10 +112,27 @@ Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (ima
   suivent la route), atlas de glyphes avec halo dans le fichier.
 - `--light` (pays entiers) : géométrie jusqu'au z16, z17 = étiquettes seules sur la géométrie z16
   agrandie, sans bâtiments, petites surfaces supprimées, contours simplifiés.
+- Mode découpé (`tools/mkmap/split.py`, au-delà de 300 Mo de `.pbf` ou `--split yes`) :
+  `osmium tags-filter`, une lecture qui range chaque objet entier et projeté dans des seaux (tuiles
+  z11, un fichier par premier zoom de sa classe), puis des cellules = tuiles de la grille, en
+  processus séparés (`--jobs`, budget mémoire `--mem`). Une cellule trop grosse pour sa part de
+  mémoire ne fait que son ou ses zooms, avec ce qu'ils dessinent, et se découpe en 16 cellules deux
+  zooms plus bas. Chaque tuile appartient à une cellule et chaque cellule voit les objets autour
+  d'elle entiers, avec leur taille entière pour les règles de taille minimale : pas de raccord. Les
+  noms de lieux sont placés une fois pour toute la carte ; un nom de rue n'est gardé que dans sa
+  cellule. Dossier de travail `SORTIE.work` : relancé, un calcul reprend.
+- Mer : la côte (terre à gauche) coupe un rectangle en faces ; une face est en mer quand le point de
+  côte le plus proche l'a à sa droite (terre près d'une côte coupée par le bord de l'extrait). Les
+  tuiles de pleine mer ne sont écrites qu'au zmin et tous les 6 zooms ; le moteur dessine une tuile
+  absente depuis son ancêtre le plus proche (jusqu'à 6 zooms, sans étiquettes).
 - Format TTMAP v1 : en-tête de 64 octets (magic `TTMAP\1`, zmin, zmax, drapeaux : bit 0 = mer hors de
-  la boîte, octet haut = zoom max de la géométrie), table des zooms, index trié (y, x) de 16 octets par
-  tuile, table des glyphes, bitmaps, puis les tuiles (couches : classe, type, nombre, octets ; puis
-  étiquettes : couleur, halo, police, glyphes).
+  la boîte, octet haut = zoom max de la géométrie ; +44 nombre de parties, +45 cette partie, +48
+  position des échantillons de l'index, +52 leur pas, 128), table des zooms, index trié (y, x) de 16
+  octets par tuile, échantillons (z, y, x d'une entrée sur 128), table des glyphes, bitmaps, puis les
+  tuiles (couches : classe, type, nombre, octets ; puis étiquettes : couleur, halo, police,
+  glyphes). Le moteur garde les échantillons et lit un bloc de 2 Ko de l'index par recherche (4 blocs
+  en cache). Au-delà de 2 Gio, `france.2.ttm`... portent les tuiles suivantes (positions sous 2^31
+  pour le `lseek` signé de l'appareil).
 - `app/map/ttmap.c` : rasteriseur à balayage non nul, 4 sous-lignes, couverture horizontale exacte,
   union par classe ; traits = quadrilatères + disques, pointillés ; glyphes tournés en bilinéaire.
   Le rendu ARM est identique au bit près au rendu PC (`make maprender`).

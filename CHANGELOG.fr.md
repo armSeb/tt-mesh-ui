@@ -2,6 +2,19 @@
 
 # Historique des versions
 
+## 1.1.0 — cartes d'un pays entier
+
+- `mkmap.py` convertit un pays entier (la France, 4,8 Go de `.pbf`) sur un PC ordinaire : au-delà de
+  300 Mo, l'extrait est découpé selon la grille des tuiles et les cellules sont converties en
+  parallèle sur tous les cœurs, en mémoire bornée (`--jobs`, `--mem`), puis fusionnées en une seule
+  carte, sans raccord visible. Un calcul interrompu reprend où il en était.
+- Mer reconstruite à partir de côtes qui s'arrêtent à une frontière (extrait d'un pays), plus
+  seulement d'îles.
+- La pleine mer n'est plus stockée à chaque zoom : le TomTom la dessine depuis le zoom au-dessus.
+- Le TomTom lit l'index des tuiles sur la carte au lieu de le charger (des millions de tuiles), et
+  ouvre les cartes coupées en plusieurs fichiers au-delà de 2 Go (`france.ttm`, `france.2.ttm`...).
+  Les cartes faites par ce `mkmap.py` demandent la 1.1.0 ; les anciennes s'ouvrent toujours.
+
 ## 1.0.0 — première release publique
 
 - Interface en **anglais et en français** : Paramètres › Langue · Language. Une nouvelle installation

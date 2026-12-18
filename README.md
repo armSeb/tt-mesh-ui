@@ -113,9 +113,15 @@ Maps are compiled on a PC from an OpenStreetMap extract (`.osm.pbf` from Geofabr
 
     pip install osmium shapely pillow
     make map PBF=mayotte-latest.osm.pbf        # -> out/mayotte-latest.ttm
+    sudo apt install osmium-tool               # for a whole country (optional, makes it faster)
     python3 tools/mkmap/mkmap.py --light --lvgl src/lvgl france-latest.osm.pbf france.ttm   # whole country
 
-Copy the `.ttm` to `tt-mesh-ui/maps/` or to the root of the SD card. Map data is © OpenStreetMap
+A whole country is cut into cells converted in parallel on every core, in the memory available, then
+merged (`--jobs N`, `--mem GB`; started again, a stopped run resumes). France on a 4-core Atom with
+16 GB: about 3 to 6 hours, with some 25 GB of free disk next to the output.
+
+Copy the `.ttm` to `tt-mesh-ui/maps/` or to the root of the SD card. Above 2 GB a map comes in
+several files (`france.ttm`, `france.2.ttm`...): copy them all, side by side. Map data is © OpenStreetMap
 contributors, under the ODbL: a distributed map must say so.
 Format and rendering details: [docs/development.md](docs/development.md).
 

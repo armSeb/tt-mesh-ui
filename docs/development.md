@@ -110,9 +110,25 @@ Demo: `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (pictu
   atlas with halo inside the file.
 - `--light` (whole countries): geometry up to z16, z17 = labels only over the enlarged z16 geometry,
   no buildings, small areas dropped, simplified outlines.
+- Split mode (`tools/mkmap/split.py`, above 300 MB of `.pbf` or `--split yes`): `osmium tags-filter`,
+  one scan that stores every feature whole and projected in buckets (z11 tiles, one file per first
+  zoom of its class), then cells = tiles of the grid, as separate processes (`--jobs`, memory budget
+  `--mem`). A cell too big for its share of memory makes only its own zoom(s) with what they draw and
+  is cut into 16 cells two zooms below. Each tile belongs to one cell and each cell sees the features
+  around it whole, with their whole size for the minimum-size rules: no seams. Place names are placed
+  once for the whole map; a street name is kept only inside its cell. Work folder `OUT.work`: a run
+  started again resumes.
+- Sea: the coastline (land on the left) cuts a rectangle into faces; a face is sea when the nearest
+  coastline point has it on its right (land near a coastline cut by the extract border). Tiles of
+  open sea are written at zmin and every 6 zooms only; the renderer draws a missing tile from its
+  nearest ancestor (up to 6 zooms, without labels).
 - TTMAP v1 format: 64-byte header (magic `TTMAP\1`, zmin, zmax, flags: bit 0 = sea outside the box,
-  high byte = geometry max zoom), zoom table, (y, x) sorted index of 16 bytes per tile, glyph table,
-  bitmaps, then the tiles (layers: class, type, count, bytes; then labels: colour, halo, font, glyphs).
+  high byte = geometry max zoom; +44 number of parts, +45 this part, +48 offset of the index samples,
+  +52 their step, 128), zoom table, (y, x) sorted index of 16 bytes per tile, samples (z, y, x of every
+  128th entry), glyph table, bitmaps, then the tiles (layers: class, type, count, bytes; then labels:
+  colour, halo, font, glyphs). The renderer keeps the samples and reads one 2 KB block of the index
+  per lookup (4 blocks cached). Above 2 GiB, `france.2.ttm`... hold the next tiles (offsets stay
+  below 2^31 for the device's signed `lseek`).
 - `app/map/ttmap.c`: non-zero scanline rasteriser, 4 sub-lines, exact horizontal coverage, union per
   class; strokes = quads + discs, dashes; glyphs rotated with bilinear filtering. The ARM rendering is
   bit-identical to the PC one (`make maprender`).
