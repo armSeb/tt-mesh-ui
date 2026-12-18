@@ -256,6 +256,23 @@ static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 }
 
 
+/* demo (demo/demo.c): direct access to the screen and the touchscreen while LVGL is paused */
+int demo_fb(uint8_t **mem, int *w, int *h, int *stride, int *bpp, int *bgr)
+{
+    if(!fb_mem) return -1;
+    *mem = fb_mem; *w = fb_w; *h = fb_h; *stride = fb_stride; *bpp = fb_bpp; *bgr = fb_bgr;
+    return 0;
+}
+
+int demo_touch(void)
+{
+    ts_event_t ev;
+    while(ts_fd >= 0 && tt_read(ts_fd, &ev, sizeof(ev)) == (long)sizeof(ev)) ts_last = ev;
+    return ts_last.pressure != 0;
+}
+
+void demo_touch_done(void) { ts_last.pressure = 0; }
+
 /* no usable /dev/fb (screen unplugged, driver error): keep running headless in
  * a memory framebuffer, so that GPS, music, settings and the USB network
  * (telnet, for debugging) still work */
@@ -384,6 +401,15 @@ int main(int argc, char **argv)
     if(argc > 3 && !strcmp(argv[1], "--map-bench"))    /* --map-bench file.ttm z [lon lat] */
         return map_bench(argc, argv);
 
+    if(argc > 3 && !strcmp(argv[1], "--demo-shot")) {  /* --demo-shot fb.raw t_ms: one picture of the demo */
+        if(fb_init_sim(argv[2]) < 0) return 1;
+        extern int demo_shot(int t);
+        return demo_shot(atoi(argv[3]));
+    }
+    if(argc > 1 && !strcmp(argv[1], "--demo-bench")) { /* time every scene of the demo, no sound, no screen */
+        extern int demo_bench(int w, int h, int frames);
+        return demo_bench(argc > 2 ? atoi(argv[2]) : 320, argc > 3 ? atoi(argv[3]) : 240, argc > 4 ? atoi(argv[4]) : 60);
+    }
     if(argc > 3 && !strcmp(argv[1], "--render"))       /* --render in.xm out.raw seconds */
         return audio_render_test(argv[2], argv[3], argc > 4 ? argv[4][0] - '0' : 5);
 

@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 enum { AUD_IDLE = 0, AUD_LOADING, AUD_PLAYING, AUD_PAUSED, AUD_ENDED, AUD_ERROR };
-enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP, ACMD_CHIME };
+enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP, ACMD_CHIME, ACMD_DEMO };
 
 #define VIS_BANDS 32
 #define VIS_CH    16          /* channels exported for the VU meters */
@@ -42,6 +42,9 @@ typedef struct {
     char          title[64];
     char          type[48];
     char          err[80];
+
+    volatile int  demo_ms;        /* demo music: song time heard at demo_stamp (tt_ms) */
+    volatile uint32_t demo_stamp;
 
     volatile uint32_t vis_head;   /* number of frames written */
     vis_frame_t   vis[VIS_RING];

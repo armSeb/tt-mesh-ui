@@ -13,6 +13,7 @@
 #include "audio.h"
 #include "tt_sys.h"
 #include "xmp.h"
+#include "demo/synth.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -327,7 +328,7 @@ static void chime(int16_t *buf)       /* new message: two short rising notes (B5
 
 static xmp_context ctx;
 static void *mod_mem;
-static int loaded;
+static int loaded, demo;
 
 static int load_module(const char *path)
 {
@@ -370,8 +371,9 @@ void audio_main(void)
         if(audio->cmd_seq != seen_seq) {
             seen_seq = audio->cmd_seq;
             int cmd = audio->cmd;
-            if(cmd == ACMD_PLAY || cmd == ACMD_STOP) {
+            if(cmd == ACMD_PLAY || cmd == ACMD_STOP || cmd == ACMD_DEMO) {
                 unload_module();
+                demo = 0;
                 audio->state = AUD_IDLE;
                 audio->title[0] = 0; audio->type[0] = 0;
                 if(cmd == ACMD_STOP) dsp_close();
@@ -386,22 +388,42 @@ void audio_main(void)
                     loaded = 1;
                     audio->state = AUD_PLAYING;
                 }
+            } else if(cmd == ACMD_DEMO) {
+                /* the demo's music: synthesized here, song time published for the picture */
+                if(dsp_open() < 0) audio->state = AUD_ERROR;
+                else {
+                    synth_init(audio->rate);
+                    strcpy(audio->title, "MAILLAGE");
+                    strcpy(audio->type, "démo");
+                    demo = 1;
+                    audio->state = AUD_PLAYING;
+                }
             } else if(cmd == ACMD_PAUSE && loaded) {
                 audio->state = audio->state == AUD_PLAYING ? AUD_PAUSED : AUD_PLAYING;
             } else if(cmd == ACMD_NEXTPOS && loaded) {
                 xmp_next_position(ctx);
             } else if(cmd == ACMD_PREVPOS && loaded) {
                 xmp_prev_position(ctx);
-            } else if(cmd == ACMD_BEEP && !(loaded && audio->state == AUD_PLAYING)) {
+            } else if(cmd == ACMD_BEEP && !demo && !(loaded && audio->state == AUD_PLAYING)) {
                 beep(buf);
                 if(!loaded) dsp_close();
-            } else if(cmd == ACMD_CHIME && !(loaded && audio->state == AUD_PLAYING)) {
+            } else if(cmd == ACMD_CHIME && !demo && !(loaded && audio->state == AUD_PLAYING)) {
                 chime(buf);
                 if(!loaded) dsp_close();
             }
         }
 
-        if(loaded && audio->state == AUD_PLAYING) {
+        if(demo) {
+            int ch = audio->channels;
+            if(synth_done()) { demo = 0; audio->state = AUD_IDLE; continue; }
+            int ms = (int)synth_ms();
+            synth_render(buf, FRAMES);
+            if(ch == 2) for(int i = FRAMES - 1; i >= 0; i--) buf[2 * i] = buf[2 * i + 1] = buf[i];
+            audio->demo_ms = ms;
+            __asm__ volatile("" ::: "memory");
+            audio->demo_stamp = tt_ms() + dsp_delay_ms();
+            if(write_all(dsp_fd, buf, FRAMES * ch * 2) < 0) { demo = 0; audio->state = AUD_ERROR; }
+        } else if(loaded && audio->state == AUD_PLAYING) {
             int ch = audio->channels;
             int bytes = FRAMES * ch * 2;
             if(xmp_play_buffer(ctx, buf, bytes, 1) < 0) {   /* -XMP_END */
@@ -415,7 +437,7 @@ void audio_main(void)
                 audio->state = AUD_ERROR;
             }
         } else {
-            if(!loaded && dsp_fd >= 0 && audio->state != AUD_LOADING) dsp_close();
+            if(!loaded && !demo && dsp_fd >= 0 && audio->state != AUD_LOADING) dsp_close();
             tt_sleep_ms(20);
         }
     }

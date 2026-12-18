@@ -30,6 +30,13 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
   Le GPS règle l'horloge système (UTC), recopiée dans l'horloge temps réel.
 * **Musique** : modules XM/MOD/S3M/IT de la carte SD, navigation dans les dossiers, spectre,
   VU-mètres par voie, vue tracker.
+* **Démo** : « MAILLAGE », démo façon demoscene de 5 min 42 (11 scènes : sphère géodésique et
+  paquets, tunnel, nœuds chromés, ondes, paysage voxel, ville de cubes, particules, kaléidoscope,
+  globe maillé, générique). Tout est calculé en direct, en entiers : moteur 3D 8 bits avec palette
+  (triangles texturés / environment mapping, lignes anticrénelées, police vectorielle, rétroaction),
+  et musique jouée par un synthétiseur maison (polyBLEP, filtres, delay, réverbération) dans le
+  processus audio, image synchronisée sur ce que joue le haut-parleur. Toucher l'écran affiche les
+  images/s, toucher encore quitte. Sources : `app/demo/`.
 * **Énergie** : niveau, tension, courant de charge (broche PROG du LTC3455), consommation estimée
   sur batterie (pente du niveau, le ONE n'a pas de capteur de courant de décharge), capacité,
   autonomie, courbe de la dernière heure.
@@ -113,6 +120,11 @@ Mesure sur le TomTom : `tt-mesh-ui --map-bench /mnt/sdcard/carte.ttm 16 <lon> <l
     #         14 carte, 15 calibration du tactile
     python3 tools/shot.py fb.raw capture.png
     qemu-arm build/app/tt-mesh-ui --render module.xm out.raw 9           # décodage audio
+    qemu-arm build/app/tt-mesh-ui --demo-shot fb.raw 100000              # démo : image à t = 100 s
+    tt-mesh-ui --demo-bench [320 240 60]                                 # démo : ms/image par scène (sur l'appareil)
+    make -C tools/demo                                                   # démo sur PC : vidéo + musique
+    tools/demo/preview video 320 240 25 > f.rgb; tools/demo/preview wav > m.raw
+    ffmpeg -f rawvideo -pix_fmt rgb24 -s 320x240 -r 25 -i f.rgb -f s16le -ar 22050 -ac 1 -i m.raw demo.mp4
 
 ## Arborescence
 

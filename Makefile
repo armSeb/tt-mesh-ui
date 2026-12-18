@@ -61,7 +61,7 @@ $(BUSYBOX): $(SRC)/.fetched config/busybox.config $(wildcard patches/busybox/*.p
 busybox: $(BUSYBOX)
 
 # --------------------------------------------------------------------- ttui
-$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h)
+$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h app/demo/*.c app/demo/*.h)
 	$(MAKE) -C app $(JOBS) LVGL=$(abspath $(SRC))/lvgl XMP=$(abspath $(SRC))/libxmp BUILD=$(abspath $(BUILD))/app
 ttui: $(TTUI)
 
