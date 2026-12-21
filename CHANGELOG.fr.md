@@ -2,6 +2,24 @@
 
 # Historique des versions
 
+## 1.2.0 — majuscules automatiques, veille profonde, télémétrie radio
+
+- Clavier des messages : majuscule automatique en début de message, après le `@[nom]` d'une réponse
+  (comme sur la T-Watch Ultra) et après `. ! ?`. Maj donne toujours une minuscule ; le verrouillage
+  majuscules n'est pas touché.
+- « Éteindre » devient **Veille profonde** (menu Alimentation, paramètres) : c'est une mise en veille,
+  et la radio MeshCore continue de recevoir.
+- Réglage pour **couper le Bluetooth de la radio pendant la veille profonde**, rallumé au réveil
+  (Paramètres › Veille, ou l'onglet Radio). Demande le nouveau patch du compagnon
+  `meshcore/0002-*.patch` (`get ble`, `set ble on|off`, rallumé tout seul après 12 h ; aussi `start dfu`
+  pour une mise à jour OTA par Bluetooth).
+- L'horloge de la radio prend l'heure du GPS dès que le GPS a un fix (avant : seulement après 30 min
+  de marche), puis toutes les 30 min. Une radio en avance la refuse (MeshCore ne recule jamais) :
+  l'onglet Radio indique de combien.
+- **État et télémétrie** d'un répéteur, d'un salon ou d'un capteur (fiche du nœud) : connexion
+  (invité, ou mot de passe gardé en flash), état (batterie, durée de marche, bruit de fond, signal,
+  paquets, temps d'antenne) et mesures Cayenne LPP.
+
 ## 1.1.0 — cartes d'un pays entier
 
 - `mkmap.py` convertit un pays entier (la France, 4,8 Go de `.pbf`) sur un PC ordinaire : au-delà de

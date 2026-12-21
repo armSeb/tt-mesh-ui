@@ -28,12 +28,14 @@ Sources are pinned and fetched from GitHub (`scripts/fetch.sh`). TomTom's GPL se
   battery, Power button. Touching the icons opens the **quick settings**: brightness, volume, GPS,
   Bluetooth, USB, sleep.
 * **On/Off button**: short press = screen off/on, long press = Power menu
-  (screen off, power off = deep sleep, restart). Touching the screen also wakes it.
+  (screen sleep, deep sleep, restart; the MeshCore radio keeps receiving in deep sleep). Touching
+  the screen also wakes it.
 * **MeshCore**: LoRa messaging with a companion radio wired to the TomTom's UART
   (see [docs/meshcore.md](docs/meshcore.md)). Chats (channels and private messages), contacts,
-  repeaters, bubbles with delivery state (✓ / ✓✓, repeats), QWERTY or AZERTY keyboard with accents
-  and emoji, quick messages, regions (flood scope), repeaters in range, search, history on the SD card,
-  sync after sleep.
+  repeaters, bubbles with delivery state (✓ / ✓✓, repeats), QWERTY or AZERTY keyboard with accents,
+  emoji and automatic capitals, quick messages, regions (flood scope), repeaters in range, status and
+  telemetry of repeaters and sensors, search, history on the SD card, sync after sleep, radio clock
+  from the GPS.
 * **Map**: OpenStreetMap vector maps compiled on a PC (`make map`), anti-aliased integer rendering in
   a separate process, GPS position.
 * **GPS** (speed, heading, position, DOP) and **Satellites** (sky view, signal levels).

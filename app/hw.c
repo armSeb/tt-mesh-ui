@@ -187,6 +187,7 @@ static int parse_cfg(const char *path)
         else if(!strncmp(p, "tz_dst=", 7)) settings.tz_auto_dst = atoi(p + 7);
         else if(!strncmp(p, "mesh_sound=", 11)) settings.mesh_sound = atoi(p + 11);
         else if(!strncmp(p, "mesh_gps=", 9)) settings.mesh_gps = atoi(p + 9);
+        else if(!strncmp(p, "mesh_ble_sleep=", 15)) settings.mesh_ble_sleep = atoi(p + 15);
         else if(!strncmp(p, "lang=", 5)) { settings.lang = !strncmp(p + 5, "fr", 2) ? LANG_FR : LANG_EN; lang_seen = 1; }
         else if(!strncmp(p, "music_dir=", 10) && !strncmp(p + 10, "/mnt/sdcard", 11)) {
             strncpy(settings.music_dir, p + 10, sizeof(settings.music_dir) - 1);
@@ -237,10 +238,10 @@ void hw_settings_save(void)
     static char last[512];
     char buf[512];
     int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
-                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nlang=%s\nmusic_dir=%s\n",
+                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmesh_ble_sleep=%d\nlang=%s\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
-                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps,
+                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.mesh_ble_sleep,
                      settings.lang == LANG_FR ? "fr" : "en", settings.music_dir);
     if(!strcmp(buf, last)) return;            /* nothing changed: spare the flash */
     int ok = write_cfg(CFG_FLASH, buf, n) == 0;

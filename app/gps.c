@@ -320,6 +320,8 @@ static void gl_poll(void)
     }
 }
 
+uint32_t gps_clock_ms;
+
 /* keep the system clock (UTC) on GPS time (the kernel copies it to the RTC) */
 static void sync_clock(void)
 {
@@ -335,6 +337,7 @@ static void sync_clock(void)
         struct tt_timeval tv = { (long)t, 0 };
         tt_settimeofday(&tv);
     }
+    gps_clock_ms = now | 1;
     (void)rtc_done;                      /* the S3C RTC follows settimeofday (S3C2410_RTC_SETTIMEOFDAY) */
 }
 

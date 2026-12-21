@@ -128,6 +128,8 @@ void pm_wake(void)
 
 void pm_deep_sleep(void)
 {
+    extern void mc_suspend(void);
+    mc_suspend();                                        /* radio Bluetooth off, if asked */
     pm_sleep_screen();
     hw_settings_save();
     tt_sync();

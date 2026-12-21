@@ -684,9 +684,9 @@ static void pm_action(lv_event_t *e)
     lv_obj_set_size(ov, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(ov, lv_color_black(), 0);
     lv_obj_set_style_border_width(ov, 0, 0);
-    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, a == 2 ? TR("Redémarrage…", "Restarting…") : TR("Arrêt…", "Shutting down…")));
+    lv_obj_center(ui_label(ov, &tt_font_20, COL_TEXT, a == 2 ? TR("Redémarrage…", "Restarting…") : TR("Mise en veille…", "Going to sleep…")));
     lv_refr_now(NULL);
-    hw_power(a == 2);             /* "off" = suspend to RAM, returns on wake-up */
+    hw_power(a == 2);             /* deep sleep = suspend to RAM, returns on wake-up */
     lv_obj_delete(ov);
     lv_obj_invalidate(lv_screen_active());
 }
@@ -701,9 +701,13 @@ static void pm_button(lv_obj_t *p, int x, const char *icon, const char *txt, lv_
     lv_obj_set_style_bg_color(b, c, 0);
     lv_obj_add_event_cb(b, pm_action, LV_EVENT_CLICKED, (void *)(intptr_t)action);
     lv_obj_t *i = ui_label(b, &tt_font_32, COL_TEXT, icon);
-    lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_align(i, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_t *l = ui_label(b, &tt_font_12, COL_TEXT, txt);
-    lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -2);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);    /* "Veille profonde" on two lines */
+    lv_obj_set_width(l, 78);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, -2, 0);
+    lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, 0);
 }
 
 void ui_power_menu(void)
@@ -724,11 +728,15 @@ void ui_power_menu(void)
     lv_obj_set_style_border_color(c, COL_PANEL2, 0);
     lv_obj_t *t = ui_label(c, &tt_font_14, COL_TEXT, TR(LV_SYMBOL_POWER "  Alimentation", LV_SYMBOL_POWER "  Power"));
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 2, 0);
-    pm_button(c, 0, ICON_MOON, TR("Veille écran", "Screen off"), COL_PANEL2, 0);
-    pm_button(c, 96, LV_SYMBOL_POWER, TR("Éteindre", "Power off"), lv_color_hex(0xb62324), 1);
+    pm_button(c, 0, ICON_MOON, TR("Veille écran", "Screen sleep"), COL_PANEL2, 0);
+    pm_button(c, 96, LV_SYMBOL_POWER, TR("Veille profonde", "Deep sleep"), lv_color_hex(0x5b3fb0), 1);
     pm_button(c, 192, LV_SYMBOL_REFRESH, TR("Redémarrer", "Restart"), lv_color_hex(0x1f6feb), 2);
-    lv_obj_t *n = ui_label(c, &tt_font_12, COL_DIM, TR("Éteindre = veille profonde, réveil par On/Off", "Power off = deep sleep, wake up with On/Off"));
-    lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, 2);
+    lv_obj_t *n = ui_label(c, &tt_font_12, COL_DIM, TR("Veille profonde : la radio reçoit toujours, réveil par On/Off",
+                                                         "Deep sleep: the radio keeps receiving, wake up with On/Off"));
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(n, 270);
+    lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, 4);
 }
 
 /* ------------------------------------------------------------------ main */
@@ -788,6 +796,6 @@ void ui_sim(int view)
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
     case 15: { extern void calib_start(void); calib_start(); break; }
-    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
+    case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }
 }

@@ -1,0 +1,87 @@
+From 6ad3508f42e7b438a80a82ff1108c060bd800160 Mon Sep 17 00:00:00 2001
+From: armSeb <12976342+armSeb@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 09:40:14 +0000
+Subject: [PATCH] companion_radio: Bluetooth on/off from the CLI, OTA DFU entry
+
+- "get ble", "set ble on|off": Bluetooth at run time. A host on the
+  hardware UART (tt-mesh-ui on a TomTom) turns it off while it sleeps and
+  back on when it wakes. Not saved: the radio always starts with
+  Bluetooth on, and it comes back on by itself BLE_AUTO_ON_HOURS (12)
+  after "set ble off", in case the host is gone.
+- "start dfu" (nRF52): restarts into the Adafruit bootloader in OTA mode,
+  to update over Bluetooth with nRF DFU / nRF Connect (firmware .zip).
+---
+ examples/companion_radio/MyMesh.cpp | 45 +++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index 2ca0c97c..29b08033 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -1,4 +1,12 @@
+ #include "MyMesh.h"
++#include <helpers/MultiSerialInterface.h>
++
++extern MultiSerialInterface interface_manager;   // main.cpp
++
++#ifndef BLE_AUTO_ON_HOURS
++  #define BLE_AUTO_ON_HOURS 12   // Bluetooth turned off by "set ble off" comes back on by itself after this
++#endif
++static unsigned long ble_off_millis;  // 0 = not turned off by the CLI
+ 
+ #include <Arduino.h> // needed for PlatformIO
+ #ifdef ENABLE_WIFI_INTERFACE
+@@ -2135,6 +2143,36 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
+   }
+ #endif
+ 
++#if defined(BLE_PIN_CODE)
++  // Bluetooth on/off at run time (e.g. a host on the UART turns it off while it sleeps).
++  // Not saved: the radio always starts with Bluetooth on.
++  if (strcmp(command, "get ble") == 0) {
++    sprintf(reply, "> %s", interface_manager.isBluetoothEnabled() ? "on" : "off");
++    return true;
++  }
++  if (strcmp(command, "set ble on") == 0 || strcmp(command, "set ble off") == 0) {
++    if (command[9] == 'n') {
++      interface_manager.enableBluetooth();
++      ble_off_millis = 0;
++    } else {
++      interface_manager.disableBluetooth();
++      ble_off_millis = millis() | 1;
++    }
++    sprintf(reply, "> %s", interface_manager.isBluetoothEnabled() ? "on" : "off");
++    return true;
++  }
++#endif
++#if defined(NRF52_PLATFORM)
++  // Adafruit nRF52 bootloader in OTA mode: update over Bluetooth with nRF DFU / nRF Connect (firmware .zip)
++  if (strcmp(command, "start dfu") == 0) {
++    strcpy(reply, "> rebooting to OTA DFU");
++    _serial->writeFrame((const uint8_t *)"\x1d> rebooting to OTA DFU", 23);   // RESP_CODE_CLI_REPLY before the reset
++    delay(200);
++    enterOTADfu();
++    return true;
++  }
++#endif
++
+   if (memcmp(command, "set pin ", 8) == 0) {
+     _prefs.ble_pin = atoi(&command[8]);
+     savePrefs();
+@@ -2594,6 +2632,13 @@ void MyMesh::checkSerialInterface() {
+ void MyMesh::loop() {
+   BaseChatMesh::loop();
+ 
++#if defined(BLE_PIN_CODE)
++  if (ble_off_millis && millis() - ble_off_millis > (unsigned long)BLE_AUTO_ON_HOURS * 3600000UL) {
++    ble_off_millis = 0;   // the host that turned it off is gone (or asleep for long): the phone can reach the radio again
++    if (!interface_manager.isBluetoothEnabled()) interface_manager.enableBluetooth();
++  }
++#endif
++
+   if (_cli_rescue) {
+     checkCLIRescueCmd();
+   } else {
+-- 
+2.43.0
+

@@ -8,12 +8,13 @@ phone app (frames `<` + 16-bit LE length + data to the radio, `>` the other way)
 
 Tested setup: **Pro Micro nRF52840** (nice!nano clone) + **SX1262** module (HT-RA62), MeshCore
 companion firmware v1.19.0 with the `meshcore/0001-*.patch` patch, which adds a real hardware UART to
-the serial companion (the official one only talks over USB).
+the serial companion (the official one only talks over USB), and `0002-*.patch`, which lets the
+TomTom turn the radio's Bluetooth on and off (`get ble`, `set ble on|off` in the CLI).
 
 ## Firmware
 
     git clone https://github.com/meshcore-dev/MeshCore && cd MeshCore
-    git checkout 0ec9083 && git am ../tt-mesh-ui/meshcore/0001-*.patch
+    git checkout 0ec9083 && git am ../tt-mesh-ui/meshcore/0*.patch
     pio run -e ProMicro_companion_radio_serial -t create_uf2
 
 Two variants:
@@ -52,6 +53,20 @@ DIO2 = RF switch, 1.8 V TCXO on DIO3, 3.3 V supply.
   history `tt-mesh-ui/meshcore/messages.txt` is read first.
 - On connection: identification, time (GPS, otherwise the radio's clock sets the TomTom), contacts,
   channels, waiting messages. After deep sleep, the messages the radio received are fetched again.
+- Radio clock: as soon as the GPS has a fix, its time goes to the radio, then every 30 minutes. A
+  MeshCore clock never goes back (others would take its messages for replays): a radio that is ahead
+  refuses it, and the Radio tab says by how much.
+- Bluetooth: with the `0002` patch, Settings › Sleep (or the Radio tab) can turn the radio's
+  Bluetooth off during deep sleep: the phone lets go of the radio and its battery lasts longer. It
+  comes back on at wake-up (and whenever the TomTom finds it off while awake). Not saved in the radio:
+  it always starts with Bluetooth on, and turns it back on by itself 12 h after `set ble off`, in case
+  the TomTom is gone. The patch also adds `start dfu`: the radio restarts into its bootloader's
+  Bluetooth OTA mode, to update it with the build's `firmware.zip` (nRF DFU or nRF Connect).
+- Status and telemetry of a repeater, room server or sensor (touch and hold it, then "Status and
+  telemetry"): the TomTom logs in (blank password = guest on a repeater; otherwise it asks, and keeps
+  the password in `/mnt/flash/tt-mesh-ui.logins`), then asks for the status (battery, uptime, noise
+  floor, last signal, packets, airtime, duplicates) and the Cayenne LPP readings (voltage,
+  temperature, humidity, pressure, position...). A guest only gets the basic readings.
 - Nothing else may write to UART0 (neither the kernel nor `/etc/rc`): see `patches/kernel/0002`.
 - Testing without a radio: `python3 tools/fake_radio.py &` then the simulator (see
   [development.md](development.md)).
