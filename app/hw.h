@@ -28,6 +28,7 @@ typedef struct {
     int tz_auto_dst;       /* apply the zone's summer time rule */
     int mesh_sound;        /* chime on private messages and mentions */
     int mesh_gps;          /* share the GPS position in MeshCore adverts */
+    int mesh_ble_sleep;    /* turn the radio's Bluetooth off during deep sleep */
     int lang;              /* LANG_EN / LANG_FR (i18n.h) */
 } settings_t;
 

@@ -34,6 +34,7 @@ typedef struct {
 } gps_info_t;
 
 extern gps_info_t gps;
+extern uint32_t gps_clock_ms;   /* tt_ms() when the system clock was last checked against a GPS fix, 0 never */
 
 void gps_init(void);
 int  gps_fd(void);

@@ -8,12 +8,13 @@ du téléphone (trames `<` + longueur 16 bits LE + données vers la radio, `>` d
 
 Montage testé : **Pro Micro nRF52840** (clone nice!nano) + module **SX1262** (HT-RA62), firmware
 compagnon MeshCore v1.19.0 avec le patch `meshcore/0001-*.patch`, qui ajoute un vrai UART matériel
-au compagnon série (l'officiel ne parle que sur l'USB).
+au compagnon série (l'officiel ne parle que sur l'USB), et `0002-*.patch`, qui permet au TomTom
+d'allumer et d'éteindre le Bluetooth de la radio (`get ble`, `set ble on|off` dans la CLI).
 
 ## Firmware
 
     git clone https://github.com/meshcore-dev/MeshCore && cd MeshCore
-    git checkout 0ec9083 && git am ../tt-mesh-ui/meshcore/0001-*.patch
+    git checkout 0ec9083 && git am ../tt-mesh-ui/meshcore/0*.patch
     pio run -e ProMicro_companion_radio_serial -t create_uf2
 
 Deux variantes :
@@ -53,6 +54,18 @@ DIO2 = commutateur RF, TCXO 1,8 V sur DIO3, alimentation 3,3 V.
   l'historique `tt-mesh-ui/meshcore/messages.txt`.
 - Au branchement : identification, heure (GPS, sinon celle de la radio règle le TomTom), contacts,
   canaux, messages en attente. Après une veille profonde, les messages reçus par la radio sont relus.
+- Horloge de la radio : dès que le GPS a un fix, son heure part vers la radio, puis toutes les
+  30 minutes. Une horloge MeshCore ne recule jamais (les autres prendraient ses messages pour des
+  rejeux) : une radio en avance la refuse, et l'onglet Radio indique de combien.
+- Bluetooth : avec le patch `0002`, Paramètres › Veille (ou l'onglet Radio) peut couper le Bluetooth
+  de la radio pendant la veille profonde : le téléphone lâche la radio et sa batterie dure plus
+  longtemps. Il se rallume au réveil (et chaque fois que le TomTom le trouve éteint hors veille). Rien
+  n'est enregistré dans la radio : elle démarre toujours Bluetooth allumé.
+- État et télémétrie d'un répéteur, d'un salon ou d'un capteur (appui long dessus, puis « État et
+  télémétrie ») : le TomTom se connecte (mot de passe vide = invité sur un répéteur ; sinon il le
+  demande, et le garde dans `/mnt/flash/tt-mesh-ui.logins`), puis demande l'état (batterie, durée de
+  marche, bruit de fond, dernier signal, paquets, temps d'antenne, doublons) et les mesures Cayenne
+  LPP (tension, température, humidité, pression, position…). Un invité n'a que les mesures de base.
 - Rien d'autre ne doit écrire sur l'UART0 (ni le noyau, ni `/etc/rc`) : voir `patches/kernel/0002`.
 - Test sans radio : `python3 tools/fake_radio.py &` puis le simulateur (voir
   [development.fr.md](development.fr.md)).

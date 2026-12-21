@@ -29,12 +29,14 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
   GPS, batterie, bouton Alimentation. Toucher les icônes ouvre les **réglages rapides** : luminosité,
   volume, GPS, Bluetooth, USB, veille.
 * **Bouton On/Off** : appui court = écran éteint/allumé, appui long = menu Alimentation
-  (veille écran, éteindre = veille profonde, redémarrer). Toucher l'écran le rallume aussi.
+  (veille écran, veille profonde, redémarrer ; la radio MeshCore reçoit toujours en veille profonde).
+  Toucher l'écran le rallume aussi.
 * **MeshCore** : messagerie LoRa avec une radio compagnon branchée sur l'UART du TomTom
   (voir [docs/meshcore.fr.md](docs/meshcore.fr.md)). Discussions (canaux et messages privés), contacts,
-  relais, bulles avec état d'envoi (✓ / ✓✓, répétitions), clavier AZERTY ou QWERTY avec accents et
-  emojis, messages rapides, régions (portée du flood), relais à portée, recherche, historique sur la
-  carte SD, synchronisation au réveil.
+  relais, bulles avec état d'envoi (✓ / ✓✓, répétitions), clavier AZERTY ou QWERTY avec accents,
+  emojis et majuscules automatiques, messages rapides, régions (portée du flood), relais à portée, état
+  et télémétrie des répéteurs et capteurs, recherche, historique sur la carte SD, synchronisation au
+  réveil, horloge de la radio réglée par le GPS.
 * **Carte** : cartes vectorielles OpenStreetMap compilées sur PC (`make map`), rendu anticrénelé en
   entiers dans un processus séparé, position GPS.
 * **GPS** (vitesse, cap, position, DOP) et **Satellites** (vue du ciel, niveaux de signal).

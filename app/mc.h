@@ -100,6 +100,30 @@ typedef struct {
     char      text[MC_TEXT_MAX + 1];
 } mc_msg_t;
 
+/* telemetry / status of a repeater, room server or sensor (one at a time) */
+enum { MC_TL_IDLE, MC_TL_LOGIN, MC_TL_STATUS, MC_TL_TELEM, MC_TL_DONE, MC_TL_FAILED, MC_TL_DENIED };
+typedef struct {
+    uint16_t batt_mv, tx_queue;
+    int16_t  noise_floor, last_rssi, last_snr4;
+    uint32_t recv, sent, air_tx_s, uptime_s;
+    uint32_t sent_flood, sent_direct, recv_flood, recv_direct;
+    uint16_t err_events, dup_direct, dup_flood;
+    uint32_t air_rx_s, recv_errors;
+    uint8_t  n;               /* bytes received: older firmwares send fewer fields */
+} mc_status_t;
+typedef struct {
+    uint8_t  key[32];
+    uint8_t  state;           /* MC_TL_* */
+    uint8_t  is_admin, login_tried;
+    uint8_t  have_status, have_lpp;
+    mc_status_t st;
+    uint8_t  lpp[160];        /* Cayenne LPP: channel, type, value (big-endian) */
+    int      lpp_len;
+    uint32_t at;              /* tt_ms() of the last answer */
+    uint32_t deadline;        /* tt_ms() after which the step has failed */
+    uint32_t gen;
+} mc_tele_t;
+
 typedef struct {
     int      connected;
     uint32_t gen;             /* bumped on every change the UI shows */
@@ -135,6 +159,14 @@ typedef struct {
     uint8_t  nb_active;       /* neighbour discovery: answers awaited */
     int      nb_found, nb_new;
     uint8_t  disc_phase;      /* 0: reading the advert paths from the radio, 1: asking */
+    /* the radio's Bluetooth (CLI "get ble" / "set ble on|off", our firmware patch) */
+    int8_t   ble_ctl;         /* -1 not asked yet, 0 not supported by the firmware, 1 supported */
+    int8_t   ble_on;          /* -1 unknown */
+    uint8_t  ble_slept;       /* we turned it off for the deep sleep */
+    /* the radio's clock */
+    uint32_t rtime_gps_at;    /* our UTC when the radio took our GPS time, 0 never */
+    int32_t  rtime_ahead;     /* the radio's clock ahead of ours, seconds (refused: cannot go back) */
+    mc_tele_t tele;
 } mc_state_t;
 
 extern mc_state_t mc;
@@ -153,6 +185,9 @@ void mc_leave_channel(int chan);
 int  mc_conv_unread(const mc_conv_t *c);
 void mc_hist_check(void);                        /* history not read yet (card late, empty view): read it */
 void mc_resume(void);                            /* back from deep sleep: fetch the waiting messages */
+void mc_suspend(void);                           /* going to deep sleep: radio Bluetooth off if asked */
+void mc_tele_request(const uint8_t *key32, const char *password);   /* NULL: saved one, or blank */
+void mc_tele_cancel(void);
 void mc_poll(void);                              /* main loop, cheap when idle */
 void mc_sim(void);                               /* simulator: canned radio */
 int  mc_sim_dev(void);                           /* simulator: radio on the pty named in /tmp/mc-sim-dev */

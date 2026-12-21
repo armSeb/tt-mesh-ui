@@ -74,7 +74,8 @@ macro), add the value to `hw.c` (`lang=`) and a row to Settings › Language.
 Views: 0 desktop, 1 grid, 2 GPS, 3 satellites, 4 music, 5 energy, 6 settings, 7 about, 8 quick
 settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map, 15 calibration,
 16-40 MeshCore (17 contacts, 18 repeaters, 20 keyboard, 23 Radio tab, 24 node details, 26 regions,
-27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language.
+27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language,
+42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock).
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:

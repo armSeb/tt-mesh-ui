@@ -77,7 +77,8 @@ Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramè
 8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 date et heure, 14 carte,
 15 calibration, 16-40 MeshCore (17 contacts, 18 relais, 20 clavier, 23 onglet Radio, 24 fiche d'un
 nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 33 synchro, 38 recherche),
-41 langue. `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+41 langue, 42 majuscule automatique après une réponse, 43-44 télémétrie d'un répéteur, 45-46 onglet
+Radio (Bluetooth, horloge). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 

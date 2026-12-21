@@ -1,0 +1,53 @@
+From a651aae9b6c54b351241eefd322c666cdba95004 Mon Sep 17 00:00:00 2001
+From: armSeb <12976342+armSeb@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 09:40:14 +0000
+Subject: [PATCH] companion_radio: CLI "get ble" / "set ble on|off" (Bluetooth
+ at run time)
+
+A host on the hardware UART (tt-mesh-ui on a TomTom) turns the radio's
+Bluetooth off while it sleeps and back on when it wakes. Not saved: the
+radio always starts with Bluetooth on.
+---
+ examples/companion_radio/MyMesh.cpp | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index 2ca0c97c..9b6c477f 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -1,4 +1,7 @@
+ #include "MyMesh.h"
++#include <helpers/MultiSerialInterface.h>
++
++extern MultiSerialInterface interface_manager;   // main.cpp
+ 
+ #include <Arduino.h> // needed for PlatformIO
+ #ifdef ENABLE_WIFI_INTERFACE
+@@ -2135,6 +2138,24 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
+   }
+ #endif
+ 
++#if defined(BLE_PIN_CODE)
++  // Bluetooth on/off at run time (e.g. a host on the UART turns it off while it sleeps).
++  // Not saved: the radio always starts with Bluetooth on.
++  if (strcmp(command, "get ble") == 0) {
++    sprintf(reply, "> %s", interface_manager.isBluetoothEnabled() ? "on" : "off");
++    return true;
++  }
++  if (strcmp(command, "set ble on") == 0 || strcmp(command, "set ble off") == 0) {
++    if (command[9] == 'n') {
++      interface_manager.enableBluetooth();
++    } else {
++      interface_manager.disableBluetooth();
++    }
++    sprintf(reply, "> %s", interface_manager.isBluetoothEnabled() ? "on" : "off");
++    return true;
++  }
++#endif
++
+   if (memcmp(command, "set pin ", 8) == 0) {
+     _prefs.ble_pin = atoi(&command[8]);
+     savePrefs();
+-- 
+2.43.0
+

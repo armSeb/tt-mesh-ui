@@ -56,6 +56,10 @@ mc_state_t mc;
 #define PUSH_CONTROL_DATA      0x8E
 #define CMD_SET_DEFAULT_FLOOD_SCOPE 63
 #define CMD_GET_DEFAULT_FLOOD_SCOPE 64
+#define CMD_SEND_LOGIN           26
+#define CMD_SEND_STATUS_REQ      27
+#define CMD_SEND_TELEMETRY_REQ   39
+#define CMD_RUN_CLI_COMMAND      66      /* v14+ firmwares */
 
 #define RESP_OK                   0
 #define RESP_ERR                  1
@@ -76,12 +80,17 @@ mc_state_t mc;
 #define RESP_CHANNEL_INFO        18
 #define RESP_DEFAULT_FLOOD_SCOPE 28
 #define RESP_ADVERT_PATH         22
+#define RESP_CLI_REPLY           29
 
 #define PUSH_ADVERT            0x80
 #define PUSH_PATH_UPDATED      0x81
 #define PUSH_SEND_CONFIRMED    0x82
 #define PUSH_MSG_WAITING       0x83
+#define PUSH_LOGIN_SUCCESS     0x85
+#define PUSH_LOGIN_FAIL        0x86
+#define PUSH_STATUS_RESPONSE   0x87
 #define PUSH_LOG_RX_DATA       0x88
+#define PUSH_TELEMETRY_RESPONSE 0x8B
 #define PUSH_NEW_ADVERT        0x8A
 #define PUSH_BINARY_RESPONSE   0x8C
 #define PUSH_CONTACT_DELETED   0x8F
@@ -399,6 +408,23 @@ static int q_has(uint8_t code)
 }
 
 static void q_cmd1(uint8_t code) { q_push(&code, 1); }
+
+/* ahead of the queue (sent next) */
+static void q_front(const uint8_t *d, int len)
+{
+    if(qlen >= NQ || len > FRAME_MAX) return;
+    qhead = (qhead + NQ - 1) % NQ; qlen++;
+    memcpy(q[qhead].d, d, len); q[qhead].len = len; q[qhead].msg_seq = ~0u;
+}
+
+/* a text command of the radio's CLI (CMD_RUN_CLI_COMMAND), answered by RESP_CLI_REPLY */
+static void cli_cmd(const char *txt, int front)
+{
+    uint8_t b[64];
+    int n = strlen(txt); if(n > 62) n = 62;
+    b[0] = CMD_RUN_CLI_COMMAND; memcpy(b + 1, txt, n);
+    if(front) q_front(b, n + 1); else q_push(b, n + 1);
+}
 
 /* next message of the radio's queue: ahead of the rest, a sync can be long */
 static void q_sync_next(void)
@@ -828,6 +854,8 @@ static uint32_t pos_at;
 static void on_connected(void)
 {
     pos_at = 0;
+    time_push = 0;                            /* GPS time again for this radio */
+    mc.ble_ctl = -1; mc.ble_on = -1;
     mc.connected = 1;
     timeouts = 0;
     snprintf(mc.status, sizeof(mc.status), "%s", TR("radio connectée", "radio connected"));
@@ -844,6 +872,7 @@ static void on_connected(void)
     q_cmd1(CMD_SYNC_NEXT_MESSAGE);
     q_cmd1(CMD_GET_BATT_AND_STORAGE);
     q_cmd1(CMD_GET_DEFAULT_FLOOD_SCOPE);       /* region (firmware with scopes, v1.10+) */
+    cli_cmd("get ble", 0);                     /* Bluetooth switch (our firmware patch) */
     mc.gen++;
 }
 
@@ -892,6 +921,31 @@ static void on_msg(const uint8_t *f, int len, int v3, int dm)
     if(!mc.syncing) { mc.syncing = 1; mc.sync_n = 0; sync_notable = 0; mc.sync_since = tt_ms(); }
     if(++mc.sync_n == 1) { if(!sim) mesh_notify(m); }
     else if(m->conv.is_dm || m->mention) sync_notable++;
+}
+
+static void tele_sent(uint32_t est);
+static void tele_fail(int st);
+static void tele_login(const uint8_t *f, int len, int ok);
+static void tele_status(const uint8_t *f, int len);
+static void tele_lpp(const uint8_t *f, int len);
+static void tele_tick(uint32_t now);
+#define TIME_GPS_LEN 6                /* our GPS time is sent with a marker byte (ignored by the radio) */
+
+/* RESP_CLI_REPLY to one of our CLI commands */
+static void on_cli_reply(const char *cmd, const uint8_t *r, int n)
+{
+    char t[48];
+    if(n > (int)sizeof(t) - 1) n = sizeof(t) - 1;
+    memcpy(t, r, n); t[n] = 0;
+    if(!strncmp(cmd, "get ble", 7) || !strncmp(cmd, "set ble ", 8)) {
+        if(strstr(t, "> on")) { mc.ble_ctl = 1; mc.ble_on = 1; }
+        else if(strstr(t, "> off")) {
+            mc.ble_ctl = 1; mc.ble_on = 0;
+            /* only we turn it off, for a deep sleep: awake, it goes back on (missed wake-up, restart) */
+            if(!strncmp(cmd, "get", 3) && !mc.ble_slept) cli_cmd("set ble on", 0);
+        } else mc.ble_ctl = 0;                       /* "Unknown command": stock firmware */
+        mc.gen++;
+    }
 }
 
 static void on_frame(const uint8_t *f, int len)
@@ -966,6 +1020,11 @@ static void on_frame(const uint8_t *f, int len)
     case RESP_CURR_TIME:
         if(len >= 5) {
             uint32_t t = rd32(f + 1);
+            if(tz_clock_valid() && gps.valid) {      /* how far ahead a radio that refused our time is */
+                int32_t d = (int32_t)(t - now_utc());
+                mc.rtime_ahead = d > 2 ? d : 0;
+                mc.gen++;
+            }
             if(!tz_clock_valid() && !gps.valid && t > 1735689600u) {    /* radio's clock is plausible (> 2025) */
                 struct tt_timeval tv = { (long)t, 0 };
                 tt_settimeofday(&tv);
@@ -979,6 +1038,8 @@ static void on_frame(const uint8_t *f, int len)
         if(len >= 3) { mc.batt_mv = f[1] | f[2] << 8; mc.gen++; }
         break;
     case RESP_SENT:
+        if((cmd == CMD_SEND_LOGIN || cmd == CMD_SEND_STATUS_REQ || cmd == CMD_SEND_TELEMETRY_REQ) && len >= 10)
+            tele_sent(rd32(f + 6));
         if(cmd == CMD_SEND_ANON_REQ && len >= 6 && mc.disc_active) disc_sent(rd32(f + 2));
         if(cmd == CMD_SEND_TXT_MSG && len >= 10) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
@@ -999,6 +1060,9 @@ static void on_frame(const uint8_t *f, int len)
         } else if(cmd == CMD_SET_RADIO_TX_POWER) { mc.tx_power = cur.d[1]; mc.gen++; }
         else if(cmd == CMD_SET_DEVICE_PIN) { mc.ble_pin = rd32(cur.d + 1); mc.gen++; }
         else if(cmd == CMD_SET_OTHER_PARAMS) { mc.loc_policy = cur.d[3]; mc.gen++; }
+        else if(cmd == CMD_SET_DEVICE_TIME && cur.len == TIME_GPS_LEN) {
+            mc.rtime_gps_at = now_utc(); mc.rtime_ahead = 0; mc.gen++;
+        }
         else if(cmd == CMD_SET_CHANNEL && cur.d[1] < MC_MAX_CHANNELS) {
             mc_channel_t *ch = &mc.channels[cur.d[1]];
             strz(ch->name, cur.d + 2, 32);
@@ -1030,6 +1094,10 @@ static void on_frame(const uint8_t *f, int len)
         break;
     case RESP_ERR:
         if(cmd == CMD_SEND_ANON_REQ && mc.disc_active) disc_sent(0xFFFFFFFFu);   /* not sent: keeps the tags in order */
+        if(cmd == CMD_SET_DEVICE_TIME && cur.len == TIME_GPS_LEN)   /* a MeshCore clock never goes back: how far ahead is it? */
+            q_cmd1(CMD_GET_DEVICE_TIME);
+        if(cmd == CMD_RUN_CLI_COMMAND) { mc.ble_ctl = 0; mc.gen++; }   /* firmware older than v14 */
+        if(cmd == CMD_SEND_LOGIN || cmd == CMD_SEND_STATUS_REQ || cmd == CMD_SEND_TELEMETRY_REQ) tele_fail(MC_TL_FAILED);
         if(cmd == CMD_SEND_CHANNEL_TXT_MSG || cmd == CMD_SEND_TXT_MSG) {
             mc_msg_t *m = msg_by_seq(cur.msg_seq);
             if(m) { m->status = MC_ST_FAILED; mc.gen++; }
@@ -1041,6 +1109,17 @@ static void on_frame(const uint8_t *f, int len)
         if(mc.region[0]) mc_region_add(mc.region, MC_RG_RADIO);
         mc.region_ok = 1; mc.gen++;
         break;
+    case RESP_CLI_REPLY:
+        if(cmd == CMD_RUN_CLI_COMMAND) {
+            char c[64]; int n = cur.len - 1; if(n > 63) n = 63;
+            memcpy(c, cur.d + 1, n); c[n] = 0;
+            on_cli_reply(c, f + 1, len - 1);
+        }
+        break;
+    case PUSH_LOGIN_SUCCESS: tele_login(f, len, 1); break;
+    case PUSH_LOGIN_FAIL:    tele_login(f, len, 0); break;
+    case PUSH_STATUS_RESPONSE: tele_status(f, len); break;
+    case PUSH_TELEMETRY_RESPONSE: tele_lpp(f, len); break;
     case PUSH_LOG_RX_DATA:
         if(len > 3) on_rx_log(f + 3, len - 3, (int8_t)f[1]);
         break;
@@ -1130,6 +1209,22 @@ void mc_resume(void)
     if(!mc.syncing) { mc.syncing = 1; mc.sync_n = 0; sync_notable = 0; mc.sync_since = tt_ms(); last_rx = tt_ms(); mc.gen++; }
     q_sync_next();
     if(!q_has(CMD_GET_BATT_AND_STORAGE)) q_cmd1(CMD_GET_BATT_AND_STORAGE);
+    if(mc.ble_slept) { mc.ble_slept = 0; cli_cmd("set ble on", 1); }   /* Bluetooth back first */
+}
+
+/* Going to deep sleep: turn the radio's Bluetooth off if the setting asks for it
+ * (the phone then sees the radio go away and it saves the radio's battery).
+ * The command is sent and answered before the UART is suspended. */
+void mc_suspend(void)
+{
+    if(fd < 0 || !mc.connected || !settings.mesh_ble_sleep || mc.ble_ctl != 1 || mc.ble_on == 0) return;
+    cli_cmd("set ble off", 1);
+    mc.ble_slept = 1;
+    for(uint32_t t0 = tt_ms(); tt_ms() - t0 < 1500; ) {
+        mc_poll();
+        if(!q_has(CMD_RUN_CLI_COMMAND)) break;
+        tt_sleep_ms(10);
+    }
 }
 
 void mc_refresh(void)
@@ -1623,6 +1718,7 @@ void mc_poll(void)
         if(mc.connected) q_sync_next();
     }
     if(mc.disc_active) disc_tick(now);
+    tele_tick(now);
     if(mc.nb_active && (int32_t)(now - nb_until) > 0) { mc.nb_active = 0; mc.gen++; }
     {
         static uint32_t last_flush, last_unread;
@@ -1659,10 +1755,12 @@ void mc_poll(void)
             static int beat;
             if(++beat >= 4 && !mc.syncing) { beat = 0; q_sync_next(); }  /* every 2 min: a lost MSG_WAITING push */
         }
-        if(gps.valid && tz_clock_valid() && now - time_push > 1800000) {   /* GPS time to the radio, every 30 min */
-            time_push = now;
-            uint8_t b[5]; b[0] = CMD_SET_DEVICE_TIME; wr32(b + 1, now_utc());
-            q_push(b, 5);
+        /* GPS time to the radio: as soon as our clock is on a GPS fix, then every 30 min */
+        if(gps.valid && gps_clock_ms && tz_clock_valid() && (!time_push || now - time_push > 1800000)) {
+            time_push = now | 1;
+            uint8_t b[TIME_GPS_LEN] = { CMD_SET_DEVICE_TIME, 0, 0, 0, 0, 'G' };
+            wr32(b + 1, now_utc());
+            q_push(b, TIME_GPS_LEN);
         }
         /* our GPS position for the adverts: every 5 min if we moved more than ~100 m */
         if(settings.mesh_gps && gps.valid && (!pos_at || now - pos_at > 300000)) {
@@ -1672,6 +1770,174 @@ void mc_poll(void)
     }
     if(mc.connected) dm_retries();
     q_run();
+}
+
+
+/* ------------------------------------------------------------ telemetry
+ * Repeaters, room servers and sensors answer requests only from a client in
+ * their access list: log in first (blank password = guest on a repeater, or a
+ * client already known), then the status (repeaters and rooms: counters,
+ * noise floor...) and the telemetry (Cayenne LPP: battery, temperature, sensors).
+ * One step at a time: each new request clears the radio's pending one. */
+#define LOGINS_FILE "/mnt/flash/tt-mesh-ui.logins"
+
+static mc_contact_t *contact_by_key(const uint8_t *key);
+
+static int login_get(const uint8_t *key, char *pw, int n)
+{
+    char buf[2048], hex[13];
+    pw[0] = 0;
+    int len = tt_read_file(LOGINS_FILE, buf, sizeof(buf) - 1);
+    if(len <= 0) return 0;
+    buf[len] = 0;
+    snprintf(hex, sizeof(hex), "%02x%02x%02x%02x%02x%02x", key[0], key[1], key[2], key[3], key[4], key[5]);
+    for(char *p = buf; p && *p; ) {
+        char *e = strchr(p, '\n'); if(e) *e = 0;
+        if(!strncmp(p, hex, 12) && p[12] == ' ') { snprintf(pw, n, "%s", p + 13); return 1; }
+        p = e ? e + 1 : 0;
+    }
+    return 0;
+}
+
+static void login_put(const uint8_t *key, const char *pw)
+{
+    char buf[2048], out[2048 + 64], hex[13];
+    int len = tt_read_file(LOGINS_FILE, buf, sizeof(buf) - 1), o = 0;
+    buf[len > 0 ? len : 0] = 0;
+    snprintf(hex, sizeof(hex), "%02x%02x%02x%02x%02x%02x", key[0], key[1], key[2], key[3], key[4], key[5]);
+    for(char *p = buf; p && *p; ) {
+        char *e = strchr(p, '\n'); if(e) *e = 0;
+        if(strncmp(p, hex, 12) && *p) o += snprintf(out + o, sizeof(out) - o, "%s\n", p);
+        p = e ? e + 1 : 0;
+        if(o > (int)sizeof(buf) - 80) break;     /* keep the newest that fit */
+    }
+    if(pw && *pw) o += snprintf(out + o, sizeof(out) - o, "%s %s\n", hex, pw);
+    int fd2 = tt_open(LOGINS_FILE, TT_O_WRONLY | TT_O_CREAT | TT_O_TRUNC);
+    if(fd2 >= 0) { tt_write(fd2, out, o); tt_close(fd2); tt_sync(); }
+}
+
+static char tele_pw[16];
+
+static void tele_step(int st)
+{
+    mc_tele_t *t = &mc.tele;
+    uint8_t b[1 + 32 + 16];
+    t->state = st; t->gen++; mc.gen++;
+    t->deadline = tt_ms() + 8000;                  /* until RESP_SENT gives the radio's estimate */
+    if(st == MC_TL_LOGIN) {
+        int n = strlen(tele_pw);
+        b[0] = CMD_SEND_LOGIN; memcpy(b + 1, t->key, 32); memcpy(b + 33, tele_pw, n);
+        q_push(b, 33 + n);
+    } else if(st == MC_TL_STATUS) {
+        b[0] = CMD_SEND_STATUS_REQ; memcpy(b + 1, t->key, 32);
+        q_push(b, 33);
+    } else if(st == MC_TL_TELEM) {
+        b[0] = CMD_SEND_TELEMETRY_REQ; b[1] = b[2] = b[3] = 0; memcpy(b + 4, t->key, 32);
+        q_push(b, 36);
+    }
+}
+
+static int tele_wants_status(void)
+{
+    mc_contact_t *c = contact_by_key(mc.tele.key);
+    return c && (c->type == MC_T_REPEATER || c->type == MC_T_ROOM);
+}
+
+void mc_tele_request(const uint8_t *key32, const char *password)
+{
+    mc_tele_t *t = &mc.tele;
+    uint32_t g = t->gen;
+    memset(t, 0, sizeof(*t));
+    t->gen = g + 1;
+    memcpy(t->key, key32, 32);
+    if(!mc.connected) { t->state = MC_TL_FAILED; mc.gen++; return; }
+    if(password) snprintf(tele_pw, sizeof(tele_pw), "%s", password);
+    else login_get(key32, tele_pw, sizeof(tele_pw));
+    mc_contact_t *c = contact_by_key(key32);
+    if(c && c->type == MC_T_CHAT) tele_step(MC_TL_TELEM);   /* a companion: no login */
+    else tele_step(MC_TL_LOGIN);
+}
+
+void mc_tele_cancel(void) { if(mc.tele.state < MC_TL_DONE) { mc.tele.state = MC_TL_IDLE; mc.tele.gen++; } }
+
+static void tele_sent(uint32_t est)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state < MC_TL_LOGIN || t->state > MC_TL_TELEM) return;
+    if(est < 3000) est = 3000;
+    if(est > 40000) est = 40000;
+    t->deadline = tt_ms() + est + est / 2 + 2000;
+}
+
+static void tele_fail(int st)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state < MC_TL_LOGIN || t->state > MC_TL_TELEM) return;
+    /* a step lost after some answers: keep what came */
+    if(st == MC_TL_FAILED && t->state == MC_TL_STATUS) { tele_step(MC_TL_TELEM); return; }
+    if(st == MC_TL_FAILED && t->state == MC_TL_TELEM && t->have_status) st = MC_TL_DONE;
+    t->state = st; t->gen++; mc.gen++;
+}
+
+static int tele_mine(const uint8_t *f, int len) { return len >= 8 && !memcmp(f + 2, mc.tele.key, 6); }
+
+static void tele_login(const uint8_t *f, int len, int ok)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state != MC_TL_LOGIN || !tele_mine(f, len)) return;
+    t->at = tt_ms();
+    if(!ok) { tele_fail(MC_TL_DENIED); return; }
+    t->is_admin = f[1] & 1;
+    if(tele_pw[0]) login_put(t->key, tele_pw);      /* it worked: next time without asking */
+    tele_step(tele_wants_status() ? MC_TL_STATUS : MC_TL_TELEM);
+}
+
+static uint16_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
+
+/* PUSH_STATUS_RESPONSE: [0x87, 0, prefix 6, RepeaterStats (little-endian, older firmwares shorter)] */
+static void tele_status(const uint8_t *f, int len)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state != MC_TL_STATUS || !tele_mine(f, len)) return;
+    const uint8_t *d = f + 8;
+    int n = len - 8;
+    mc_status_t *s = &t->st;
+    memset(s, 0, sizeof(*s));
+    s->n = n > 255 ? 255 : n;
+    if(n >= 2)  s->batt_mv = rd16(d);
+    if(n >= 4)  s->tx_queue = rd16(d + 2);
+    if(n >= 6)  s->noise_floor = (int16_t)rd16(d + 4);
+    if(n >= 8)  s->last_rssi = (int16_t)rd16(d + 6);
+    if(n >= 12) s->recv = rd32(d + 8);
+    if(n >= 16) s->sent = rd32(d + 12);
+    if(n >= 20) s->air_tx_s = rd32(d + 16);
+    if(n >= 24) s->uptime_s = rd32(d + 20);
+    if(n >= 40) { s->sent_flood = rd32(d + 24); s->sent_direct = rd32(d + 28); s->recv_flood = rd32(d + 32); s->recv_direct = rd32(d + 36); }
+    if(n >= 42) s->err_events = rd16(d + 40);
+    if(n >= 44) s->last_snr4 = (int16_t)rd16(d + 42);
+    if(n >= 48) { s->dup_direct = rd16(d + 44); s->dup_flood = rd16(d + 46); }
+    if(n >= 52) s->air_rx_s = rd32(d + 48);
+    if(n >= 56) s->recv_errors = rd32(d + 52);
+    t->have_status = 1; t->at = tt_ms();
+    tele_step(MC_TL_TELEM);
+}
+
+/* PUSH_TELEMETRY_RESPONSE: [0x8B, 0, prefix 6, Cayenne LPP] */
+static void tele_lpp(const uint8_t *f, int len)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state != MC_TL_TELEM || !tele_mine(f, len)) return;
+    int n = len - 8;
+    if(n > (int)sizeof(t->lpp)) n = sizeof(t->lpp);
+    memcpy(t->lpp, f + 8, n); t->lpp_len = n;
+    t->have_lpp = 1; t->at = tt_ms();
+    t->state = MC_TL_DONE; t->gen++; mc.gen++;
+}
+
+static void tele_tick(uint32_t now)
+{
+    mc_tele_t *t = &mc.tele;
+    if(t->state >= MC_TL_LOGIN && t->state <= MC_TL_TELEM && (int32_t)(now - t->deadline) > 0) tele_fail(MC_TL_FAILED);
 }
 
 /* ------------------------------------------------------------ simulator */
@@ -1786,4 +2052,36 @@ void mc_sim(void)
     }
     mc.channels[2].unread = 25;
     mc.syncing = 0;
+    mc.ble_ctl = 1; mc.ble_on = 1;
+    mc.rtime_gps_at = t - 900;
+}
+
+/* simulator: the answers of the first repeater to a telemetry request */
+void mc_sim_tele(void)
+{
+    mc_tele_t *t = &mc.tele;
+    memset(t, 0, sizeof(*t));
+    memcpy(t->key, mc.contacts[0].key, 32);
+    t->state = MC_TL_STATUS;
+    uint8_t f[8 + 56];
+    memset(f, 0, sizeof(f));
+    f[0] = PUSH_STATUS_RESPONSE; memcpy(f + 2, t->key, 6);
+    uint8_t *d = f + 8;
+    d[0] = 4087 & 0xFF; d[1] = 4087 >> 8;                 /* 4,087 V */
+    d[2] = 0;
+    d[4] = (uint8_t)-112; d[5] = 0xFF;                     /* noise floor -112 dBm */
+    d[6] = (uint8_t)-87; d[7] = 0xFF;                      /* RSSI -87 dBm */
+    wr32(d + 8, 18342); wr32(d + 12, 9411); wr32(d + 16, 2730); wr32(d + 20, 5 * 86400 + 7 * 3600 + 1200);
+    wr32(d + 24, 6120); wr32(d + 28, 3291); wr32(d + 32, 13980); wr32(d + 36, 4362);
+    d[42] = 30;                                            /* SNR 7,5 dB */
+    d[44] = 12; d[46] = 0x88; d[47] = 0x01;
+    wr32(d + 48, 9140);
+    on_frame(f, sizeof(f));
+    static const uint8_t lpp[] = { 1, 116, 0x01, 0x9C, 1, 103, 0x00, 0xB9, 2, 104, 122, 2, 115, 0x27, 0x94 };
+    uint8_t g[8 + sizeof(lpp)];
+    memset(g, 0, 8);
+    g[0] = PUSH_TELEMETRY_RESPONSE; memcpy(g + 2, t->key, 6);
+    memcpy(g + 8, lpp, sizeof(lpp));
+    on_frame(g, sizeof(g));
+    qlen = 0; busy = 0;
 }

@@ -9,6 +9,9 @@ Each command and its answer are logged on stderr. Stops after 60 s.
 With --many N, N more messages wait in the queue and come slowly (sync view).
 With --lost T, 3 messages are queued T s in WITHOUT the MSG_WAITING push (heard while
 the TomTom slept): the app must fetch them by itself. --run S sets the run time.
+With --ahead, the radio's clock is 260 s ahead and refuses the TomTom's time.
+Answers the CLI ("get ble", "set ble on|off", patch 0002), logins, status and telemetry
+requests (the sensor wants the password "jardin").
 """
 import hashlib, hmac, os, struct, sys, time, select, tty
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -35,11 +38,14 @@ def contact(code, k0, typ, path, name, adv, lat=0, lon=0):
 
 CONTACTS = [(0x30, 1, 1, 'Alice', NOW - 300), (0x10, 2, 0, 'Relais Mont-de-Marsan', NOW - 600, 43890000, -500000),
             (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000),
-            (0x60, 2, 0xFF, 'Relais Dax', NOW - 200)]       # no path: found by a path discovery
+            (0x60, 2, 0xFF, 'Relais Dax', NOW - 200),        # no path: found by a path discovery
+            (0x70, 4, 1, 'Capteur jardin', NOW - 1200)]
 CHANNELS = {0: 'Public', 1: '#landes'}
 SECRET = {0: bytes(range(16)), 1: bytes(range(16, 32))}
 region = ''
 queue = []
+ble = True
+AHEAD = 260 if '--ahead' in sys.argv else 0
 
 
 def repeat_of(idx, ts, name, text, hops):
@@ -92,7 +98,7 @@ contacts_iter = None
 
 
 def handle(f):
-    global contacts_iter, region
+    global contacts_iter, region, ble
     c = f[0]
     log('cmd', c, f[1:].hex()[:40])
     if c == 22:                                   # DEVICE_QUERY
@@ -103,9 +109,39 @@ def handle(f):
         p = bytes([5, 1, 22, 22]) + bytes(range(32)) + struct.pack('<ii', 0, 0) + bytes([0, 0, 0, 0])
         p += struct.pack('<II', 869618, 62500) + bytes([8, 8]) + b'Seb XL'
         send(p)
-    elif c == 6:                                  # SET_DEVICE_TIME
-        log('time set to', struct.unpack('<I', f[1:5])[0])
-        send(bytes([0]))
+    elif c == 6:                                  # SET_DEVICE_TIME (len 6: from the GPS)
+        t = struct.unpack('<I', f[1:5])[0]
+        log('time set to', t, 'len', len(f), 'refused' if t < NOW + AHEAD else '')
+        send(bytes([1, 6]) if t < NOW + AHEAD else bytes([0]))
+    elif c == 5:                                  # GET_DEVICE_TIME
+        send(bytes([9]) + struct.pack('<I', int(time.time() - T0) + NOW + AHEAD))
+    elif c == 66:                                 # RUN_CLI_COMMAND
+        cmd = f[1:].decode()
+        if cmd == 'set ble on': ble = True
+        if cmd == 'set ble off': ble = False
+        reply = ('> on' if ble else '> off') if cmd in ('get ble', 'set ble on', 'set ble off') else 'Unknown command'
+        log('cli', repr(cmd), '->', reply)
+        send(bytes([29]) + reply.encode())
+    elif c == 26:                                 # SEND_LOGIN
+        pw = f[33:].decode()
+        log('login to', f[1:7].hex(), 'password', repr(pw))
+        send(bytes([6, 0]) + f[1:5] + struct.pack('<I', 1200))
+        ok = pw == 'jardin' if f[1] == 0x70 else True
+        pending_push.append(('bin', time.time() + 1.0, bytes([0x85 if ok else 0x86, 0]) + f[1:7]
+                             + (struct.pack('<I', NOW) + bytes([1, 0]) if ok else b'')))
+    elif c == 27:                                 # SEND_STATUS_REQ
+        log('status of', f[1:7].hex())
+        send(bytes([6, 0]) + f[1:5] + struct.pack('<I', 1200))
+        st = struct.pack('<HHhhIIIIIIIIHhHHII', 4087, 0, -112, -87, 18342, 9411, 2730, 5 * 86400 + 7 * 3600,
+                         6120, 3291, 13980, 4362, 0, 30, 12, 392, 9140, 3)
+        pending_push.append(('bin', time.time() + 1.0, bytes([0x87, 0]) + f[1:7] + st))
+    elif c == 39:                                 # SEND_TELEMETRY_REQ
+        log('telemetry of', f[4:10].hex())
+        send(bytes([6, 0]) + f[4:8] + struct.pack('<I', 1200))
+        lpp = bytes([1, 116, 0x01, 0x9C, 1, 103, 0x00, 0xB9])
+        if f[4] == 0x70:
+            lpp += bytes([2, 104, 122, 2, 115, 0x27, 0x94, 3, 136, 0x06, 0xB2, 0x74, 0xFF, 0xEC, 0x78, 0x00, 0x09, 0xC4])
+        pending_push.append(('bin', time.time() + 1.0, bytes([0x8B, 0]) + f[4:10] + lpp))
     elif c == 4:                                  # GET_CONTACTS
         send(bytes([2]) + struct.pack('<I', len(CONTACTS)))
         contacts_iter = list(CONTACTS)
@@ -186,6 +222,7 @@ def handle(f):
 
 
 buf = b''
+T0 = time.time()
 LOST = float(sys.argv[sys.argv.index('--lost') + 1]) if '--lost' in sys.argv else 0
 t_lost = time.time() + LOST if LOST else 0
 t_end = time.time() + (float(sys.argv[sys.argv.index('--run') + 1]) if '--run' in sys.argv else 60)

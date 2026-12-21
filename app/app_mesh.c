@@ -455,6 +455,36 @@ static void qk_open(lv_obj_t *ta)
     }
 }
 
+/* Automatic capital (chat messages only, not names, passwords or #channels): at the start of the
+ * message, after a reply's "@[name] " (as on the T-Watch Ultra) and after ". ", "! " or "? ".
+ * Caps lock is left alone; shift still turns it off for one letter. */
+static int kb_sentence_start(lv_obj_t *ta)
+{
+    const char *t = lv_textarea_get_text(ta);
+    int cur = lv_textarea_get_cursor_pos(ta), b = 0, s = 0;
+    for(int k = 0; t[b] && k < cur; k++) { b++; while((t[b] & 0xC0) == 0x80) b++; }   /* cursor: characters -> bytes */
+    if(t[0] == '@' && t[1] == '[') {                   /* reply: the text starts after "@[name]" */
+        const char *e = strchr(t, ']');
+        if(e && e - t < b) s = e - t + 1;
+    }
+    int i = b;
+    while(i > s && t[i - 1] == ' ') i--;
+    if(i == s) return 1;
+    return i < b && (t[i - 1] == '.' || t[i - 1] == '!' || t[i - 1] == '?');
+}
+
+static void kb_auto(lv_obj_t *kb)
+{
+    if(!kb || kb_caps == 2) return;
+    lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+    if(!ta || ta != ch_ta) return;
+    lv_keyboard_mode_t m = lv_keyboard_get_mode(kb);
+    if(m != LV_KEYBOARD_MODE_TEXT_LOWER && m != LV_KEYBOARD_MODE_TEXT_UPPER) return;
+    int up = kb_sentence_start(ta);
+    if(up && m == LV_KEYBOARD_MODE_TEXT_LOWER) { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_UPPER); kb_caps = 1; }
+    else if(!up && m == LV_KEYBOARD_MODE_TEXT_UPPER && kb_caps == 1) { lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER); kb_caps = 0; }
+}
+
 /* our own key handler: shift, layers, emoji key, then LVGL's default behaviour */
 static lv_keyboard_mode_t kb_prev_mode = LV_KEYBOARD_MODE_TEXT_LOWER;
 static void kb_key_cb(lv_event_t *e)
@@ -492,6 +522,7 @@ static void kb_key_cb(lv_event_t *e)
     if(!strcmp(t, "abc")) {
         lv_keyboard_set_mode(kb, mode == LV_KEYBOARD_MODE_USER_1 && kb_prev_mode == LV_KEYBOARD_MODE_TEXT_UPPER ?
                              LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER);
+        kb_auto(kb);
         return;
     }
     lv_keyboard_def_event_cb(e);
@@ -561,6 +592,7 @@ static void kb_show(int on)
 {
     if(!ch_kb) return;
     if(on) lv_obj_remove_flag(ch_kb, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(ch_kb, LV_OBJ_FLAG_HIDDEN);
+    if(on) kb_auto(ch_kb);
     ch_layout();
 }
 
@@ -603,6 +635,7 @@ static void ta_cb(lv_event_t *e)
     lv_event_code_t c = lv_event_get_code(e);
     if(c == LV_EVENT_CLICKED || c == LV_EVENT_FOCUSED) kb_show(1);
     else if(c == LV_EVENT_VALUE_CHANGED) {             /* send button only when there is text that fits */
+        kb_auto(ch_kb);
         const char *t = lv_textarea_get_text(ch_ta);
         int left = mc_text_room(&ch_conv) - (int)strlen(t);
         lv_obj_set_style_bg_color(ch_send, t[0] && left >= 0 ? COL_ACCENT : COL_PANEL2, 0);
@@ -884,6 +917,7 @@ static void ch_down_cb(lv_event_t *e)
 /* the strip at the top: region of a channel, path of a contact */
 static void open_chan_page(int chan);
 static void open_details(mc_contact_t *ct);
+static void open_tele(mc_contact_t *ct);
 static void ch_head_update(void)
 {
     if(!ch_head || ch_head_gen == mc.gen) return;
@@ -1092,6 +1126,13 @@ static void det_msg_cb(lv_event_t *e)
     open_chat(&c);
 }
 
+static void det_tele_cb(lv_event_t *e)
+{
+    (void)e;
+    if(!mc.connected) { toast(TR("Radio non connectée", "Radio not connected")); return; }
+    open_tele(det_c);
+}
+
 static void det_reset_cb(lv_event_t *e)
 {
     (void)e;
@@ -1149,7 +1190,11 @@ static void open_details(mc_contact_t *ct)
         lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(it, det_msg_cb, LV_EVENT_CLICKED, 0);
     }
-    lv_obj_t *it = ui_list_item(l, LV_SYMBOL_REFRESH, TR("Réinitialiser le chemin", "Reset the path"), "");
+    lv_obj_t *it = ui_list_item(l, ICON_GAUGE, ct->type == MC_T_REPEATER || ct->type == MC_T_ROOM ? TR("État et télémétrie", "Status and telemetry")
+                                : TR("Télémétrie", "Telemetry"), "");
+    lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(it, det_tele_cb, LV_EVENT_CLICKED, 0);
+    it = ui_list_item(l, LV_SYMBOL_REFRESH, TR("Réinitialiser le chemin", "Reset the path"), "");
     lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(it, det_reset_cb, LV_EVENT_CLICKED, 0);
     it = ui_list_item(l, LV_SYMBOL_TRASH, TR("Supprimer de la radio", "Delete from the radio"), "");
@@ -1202,7 +1247,7 @@ static void edit_text(const char *title, const char *init, int max, const char *
 
 /* ---------------------------------------------------------------- radio page */
 
-static lv_obj_t *r_name, *r_pin, *r_bat, *r_stat, *r_conn, *r_freq, *r_mod, *r_model, *r_fw, *r_region;
+static lv_obj_t *r_name, *r_pin, *r_bat, *r_stat, *r_conn, *r_freq, *r_mod, *r_model, *r_fw, *r_region, *r_ble, *r_clock;
 static int r_was_connected = -1;
 
 static void r_tick(void)
@@ -1219,6 +1264,20 @@ static void r_tick(void)
     ui_set_value(r_mod, TR("BW %d,%d kHz · SF%d · CR 4/%d", "BW %d.%d kHz · SF%d · CR 4/%d"), bw / 10, bw % 10, mc.sf, mc.cr);
     ui_set_value(r_model, "%s", mc.model[0] ? mc.model : "—");
     ui_set_value(r_fw, "%s", mc.fw[0] ? mc.fw : "—");
+    if(mc.ble_ctl == 0) ui_set_value(r_ble, "%s", TR("non pilotable (firmware)", "not controllable (firmware)"));
+    else if(mc.ble_on < 0 || !mc.connected) ui_set_value(r_ble, "—");
+    else ui_set_value(r_ble, "%s", mc.ble_on ? TR("allumé", "on") : TR("éteint", "off"));
+    lv_obj_set_style_text_color(lv_obj_get_user_data(r_clock), mc.rtime_ahead > 0 ? COL_WARN : COL_DIM, 0);
+    if(mc.rtime_ahead > 0) {
+        int a = mc.rtime_ahead;
+        if(a < 120) ui_set_value(r_clock, TR("en avance de %d s", "%d s ahead"), a);
+        else if(a < 7200) ui_set_value(r_clock, TR("en avance de %d min", "%d min ahead"), a / 60);
+        else ui_set_value(r_clock, TR("en avance de %d h", "%d h ahead"), a / 3600);
+    } else if(mc.rtime_gps_at) {
+        char b[32];
+        fmt_time(b, sizeof(b), mc.rtime_gps_at, 0);
+        ui_set_value(r_clock, TR("GPS, %s", "GPS, %s"), b);
+    } else ui_set_value(r_clock, "%s", gps.valid ? TR("envoi…", "sending…") : TR("attente d'un fix GPS", "waiting for a GPS fix"));
     if(!mc.region_ok) ui_set_value(r_region, "%s", mc.connected ? TR("non gérée par la radio", "not supported by the radio") : "—");
     else if(mc.region[0]) ui_set_value(r_region, "#%s", mc.region);
     else ui_set_value(r_region, "%s", TR("aucune (tout le réseau)", "none (whole network)"));
@@ -1276,6 +1335,14 @@ static void r_gps_cb(lv_event_t *e)
     ui_save_soon(500);
     if(mc.connected) mc_share_location(settings.mesh_gps);
     if(settings.mesh_gps && !gps.valid) toast(TR("Position envoyée dès que le GPS aura un fix", "Position sent as soon as the GPS has a fix"));
+}
+
+static void r_ble_sleep_cb(lv_event_t *e)
+{
+    settings.mesh_ble_sleep = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    ui_save_soon(500);
+    if(settings.mesh_ble_sleep && mc.ble_ctl == 0)
+        toast(TR("Firmware de la radio sans cette commande (voir meshcore/)", "The radio's firmware lacks this command (see meshcore/)"));
 }
 
 static void r_sync_cb(lv_event_t *e) { (void)e; if(mc.connected) { mc_refresh(); toast(TR("Synchronisation…", "Syncing…")); } }
@@ -1532,6 +1599,8 @@ static void radio_fill(lv_obj_t *l)
     ui_list_note(l, TR("Bluetooth de la radio", "Radio Bluetooth"));
     r_pin = ui_list_item(l, LV_SYMBOL_BLUETOOTH, TR("Code PIN", "PIN code"), "");
     click_item(l, LV_SYMBOL_REFRESH, TR("Nouveau code PIN", "New PIN code"), "", r_pin_cb, 0);
+    r_ble = ui_list_item(l, LV_SYMBOL_BLUETOOTH, TR("État", "State"), "—");
+    ui_list_switch(l, ICON_MOON, TR("Coupé en veille profonde", "Off in deep sleep"), settings.mesh_ble_sleep, r_ble_sleep_cb);
     ui_list_note(l, TR("Messages", "Messages"));
     ui_list_switch(l, LV_SYMBOL_BELL, TR("Son : privés et réponses", "Sound: private messages and replies"), settings.mesh_sound, r_sound_cb);
     click_item(l, LV_SYMBOL_LOOP, TR("Resynchroniser contacts et canaux", "Resync contacts and channels"), "", r_sync_cb, 0);
@@ -1539,6 +1608,7 @@ static void radio_fill(lv_obj_t *l)
     r_model = ui_list_item(l, ICON_CHIP, TR("Modèle", "Model"), "");
     r_fw = ui_list_item(l, ICON_INFO, TR("Firmware", "Firmware"), "");
     r_bat = ui_list_item(l, LV_SYMBOL_BATTERY_FULL, TR("Batterie radio", "Radio battery"), "—");
+    r_clock = ui_list_item(l, ICON_CLOCK, TR("Horloge radio", "Radio clock"), "—");
     r_stat = ui_list_item(l, ICON_CHART, TR("Trames", "Frames"), "");
     click_item(l, LV_SYMBOL_POWER, TR("Redémarrer la radio", "Restart the radio"), "", r_reboot_cb, 0);
     ui_list_note(l, TR("Compagnon MeshCore sur " MC_DEV " (115200 bauds). Le Bluetooth de la radio peut rester actif, "
@@ -1546,6 +1616,210 @@ static void radio_fill(lv_obj_t *l)
                        "MeshCore companion on " MC_DEV " (115200 baud). The radio's Bluetooth can stay on, "
                        "but only one device should fetch the messages."));
     r_tick();
+}
+
+
+/* ---------------------------------------------------------------- telemetry page */
+
+/* Cayenne LPP types sent by MeshCore (CayenneLPP library): size, divisor, signed */
+typedef struct { uint8_t type, size; uint16_t div; uint8_t sign; const char *fr, *en, *unit; } lpp_type_t;
+static const lpp_type_t lpp_types[] = {
+    {   0, 1,    1, 0, "Entrée numérique",  "Digital input",  "" },
+    {   1, 1,    1, 0, "Sortie numérique",  "Digital output", "" },
+    {   2, 2,  100, 1, "Entrée analogique", "Analog input",   "" },
+    {   3, 2,  100, 1, "Sortie analogique", "Analog output",  "" },
+    { 100, 4,    1, 0, "Capteur",           "Sensor",         "" },
+    { 101, 2,    1, 0, "Luminosité",        "Illuminance",    " lx" },
+    { 102, 1,    1, 0, "Présence",          "Presence",       "" },
+    { 103, 2,   10, 1, "Température",       "Temperature",    " °C" },
+    { 104, 1,    2, 0, "Humidité",          "Humidity",       " %" },
+    { 113, 6, 1000, 1, "Accéléromètre",     "Accelerometer",  " g" },
+    { 115, 2,   10, 0, "Pression",          "Pressure",       " hPa" },
+    { 116, 2,  100, 0, "Tension",           "Voltage",        " V" },
+    { 117, 2, 1000, 0, "Courant",           "Current",        " A" },
+    { 118, 4,    1, 0, "Fréquence",         "Frequency",      " Hz" },
+    { 120, 1,    1, 0, "Pourcentage",       "Percentage",     " %" },
+    { 121, 2,    1, 1, "Altitude",          "Altitude",       " m" },
+    { 125, 2,    1, 0, "Concentration",     "Concentration",  " ppm" },
+    { 128, 2,    1, 0, "Puissance",         "Power",          " W" },
+    { 130, 4, 1000, 0, "Distance",          "Distance",       " m" },
+    { 131, 4, 1000, 0, "Énergie",           "Energy",         " kWh" },
+    { 132, 2,    1, 0, "Direction",         "Direction",      "°" },
+    { 133, 4,    1, 0, "Horloge",           "Clock",          "" },
+    { 134, 6,  100, 1, "Gyroscope",         "Gyroscope",      " °/s" },
+    { 135, 3,    1, 0, "Couleur",           "Colour",         "" },
+    { 136, 9,    1, 1, "Position",          "Position",       "" },
+    { 142, 1,    1, 0, "Interrupteur",      "Switch",         "" },
+};
+
+static long lpp_int(const uint8_t *p, int n, int sign)
+{
+    unsigned long v = 0;
+    for(int i = 0; i < n; i++) v = v << 8 | p[i];
+    if(sign && n < 4 && (v & (1ul << (n * 8 - 1)))) v |= ~0ul << (n * 8);
+    return (long)v;
+}
+
+/* v / div with the decimals of div, decimal comma in French */
+static int fmt_fixed(char *d, int n, long v, int div)
+{
+    int dec = div >= 1000 ? 3 : div >= 100 ? 2 : div >= 10 ? 1 : 0;
+    if(div == 2) { v *= 5; div = 10; dec = 1; }           /* humidity: 0.5 % steps */
+    if(!dec) return snprintf(d, n, "%ld", v);
+    long a = v < 0 ? -v : v;
+    return snprintf(d, n, "%s%ld%s%0*ld", v < 0 ? "-" : "", a / div, LANG_IS_FR ? "," : ".", dec, a % div);
+}
+
+static void fmt_duration(char *d, int n, uint32_t s)
+{
+    if(s >= 86400) snprintf(d, n, TR("%lu j %lu h", "%lu d %lu h"), (unsigned long)(s / 86400), (unsigned long)(s % 86400 / 3600));
+    else if(s >= 3600) snprintf(d, n, "%lu h %02lu min", (unsigned long)(s / 3600), (unsigned long)(s % 3600 / 60));
+    else snprintf(d, n, "%lu min %02lu s", (unsigned long)(s / 60), (unsigned long)(s % 60));
+}
+
+static lv_obj_t *tl_list;
+static uint32_t tl_gen;
+static char tl_title[48];
+static uint8_t tl_key[32];
+
+static void tl_refresh_cb(lv_event_t *e) { (void)e; mc_tele_request(tl_key, 0); }
+static void tl_pw_done(const char *t) { mc_tele_request(tl_key, t); }
+static void tl_pw_cb(lv_event_t *e)
+{
+    (void)e;
+    edit_text(TR("Mot de passe", "Password"), "", 15, TR("Mot de passe invité ou administrateur de l'appareil. Gardé dans la mémoire du TomTom.",
+              "The device's guest or admin password. Kept in the TomTom's memory."), tl_pw_done);
+}
+
+static void tl_lpp_rows(lv_obj_t *l, const uint8_t *p, int n)
+{
+    char b[64], name[48];
+    int i = 0, rows = 0;
+    while(i + 2 <= n) {
+        uint8_t ch = p[i], ty = p[i + 1];
+        const lpp_type_t *t = 0;
+        for(unsigned k = 0; k < sizeof(lpp_types) / sizeof(lpp_types[0]); k++) if(lpp_types[k].type == ty) t = &lpp_types[k];
+        if(!t || i + 2 + t->size > n) break;               /* unknown type: the rest cannot be read */
+        const uint8_t *v = p + i + 2;
+        if(ty == 136) {                                    /* lat, lon 1e-4 degree, alt 0.01 m (3 bytes each) */
+            long la = lpp_int(v, 3, 1), lo = lpp_int(v + 3, 3, 1);
+            long a1 = la < 0 ? -la : la, a2 = lo < 0 ? -lo : lo;
+            snprintf(b, sizeof(b), "%s%ld%s%04ld, %s%ld%s%04ld", la < 0 ? "-" : "", a1 / 10000, LANG_IS_FR ? "," : ".", a1 % 10000,
+                     lo < 0 ? "-" : "", a2 / 10000, LANG_IS_FR ? "," : ".", a2 % 10000);
+        } else if(ty == 113 || ty == 134) {                /* three axes */
+            int k = 0;
+            for(int a = 0; a < 3; a++) {
+                if(a) k += snprintf(b + k, sizeof(b) - k, " · ");
+                k += fmt_fixed(b + k, sizeof(b) - k, lpp_int(v + 2 * a, 2, 1), t->div);
+            }
+            snprintf(b + k, sizeof(b) - k, "%s", t->unit);
+        } else if(ty == 133) {
+            fmt_time(b, sizeof(b), (uint32_t)lpp_int(v, 4, 0), 1);
+        } else if(ty == 135) {
+            snprintf(b, sizeof(b), "#%02x%02x%02x", v[0], v[1], v[2]);
+        } else if(ty == 0 || ty == 1 || ty == 102 || ty == 142) {
+            snprintf(b, sizeof(b), "%s", v[0] ? TR("oui", "on") : TR("non", "off"));
+        } else {
+            int k = fmt_fixed(b, sizeof(b), lpp_int(v, t->size, t->sign), t->div);
+            snprintf(b + k, sizeof(b) - k, "%s", t->unit);
+        }
+        if(ch > 1) snprintf(name, sizeof(name), "%s (%d)", LANG_IS_FR ? t->fr : t->en, ch);   /* channel 1 = the device itself */
+        else snprintf(name, sizeof(name), "%s", LANG_IS_FR ? t->fr : t->en);
+        ui_list_item(l, ty == 103 ? ICON_SUN : ty == 116 || ty == 117 ? LV_SYMBOL_BATTERY_FULL : ty == 136 ? ICON_PIN : ICON_GAUGE, name, b);
+        rows++;
+        i += 2 + t->size;
+    }
+    if(!rows) ui_list_item(l, ICON_INFO, TR("Aucune mesure", "No reading"), "");
+}
+
+static void tl_build(void)
+{
+    const mc_tele_t *t = &mc.tele;
+    lv_obj_t *l = tl_list;
+    char b[48];
+    lv_obj_clean(l);
+    tl_gen = t->gen;
+    const char *st = "";
+    switch(t->state) {
+    case MC_TL_LOGIN:  st = TR(ICON_HOURGLASS "  Connexion…", ICON_HOURGLASS "  Logging in…"); break;
+    case MC_TL_STATUS: st = TR(ICON_HOURGLASS "  Demande de l'état…", ICON_HOURGLASS "  Asking for the status…"); break;
+    case MC_TL_TELEM:  st = TR(ICON_HOURGLASS "  Demande des mesures…", ICON_HOURGLASS "  Asking for the readings…"); break;
+    case MC_TL_FAILED: st = mc.connected ? TR("Pas de réponse", "No answer") : TR("Radio non connectée", "Radio not connected"); break;
+    case MC_TL_DENIED: st = TR("Accès refusé", "Access denied"); break;
+    case MC_TL_DONE: {
+        char hm[16];
+        fmt_time(hm, sizeof(hm), (uint32_t)tz_now_utc() - (tt_ms() - t->at) / 1000, 0);
+        snprintf(b, sizeof(b), TR("reçue à %s", "received at %s"), hm);
+        st = b; break;
+    }
+    }
+    lv_obj_t *it = click_item(l, LV_SYMBOL_REFRESH, t->state == MC_TL_DONE ? TR("Actualiser", "Refresh") : TR("Interroger", "Query"),
+                              st, tl_refresh_cb, 0);
+    if(t->state == MC_TL_FAILED || t->state == MC_TL_DENIED)
+        lv_obj_set_style_text_color(lv_obj_get_user_data(it), COL_BAD, 0);
+    if(t->state == MC_TL_DENIED || t->state == MC_TL_FAILED)
+        click_item(l, ICON_USER, TR("Mot de passe", "Password"), TR("saisir", "enter"), tl_pw_cb, 0);
+    if(t->have_status) {
+        const mc_status_t *s = &t->st;
+        ui_list_note(l, TR("État", "Status"));
+        fmt_fixed(b, sizeof(b), s->batt_mv / 10, 100);
+        strcat(b, " V");
+        ui_list_item(l, LV_SYMBOL_BATTERY_FULL, TR("Batterie", "Battery"), b);
+        if(s->n >= 24) { fmt_duration(b, sizeof(b), s->uptime_s); ui_list_item(l, ICON_CLOCK, TR("Allumé depuis", "Uptime"), b); }
+        if(s->n >= 6) { snprintf(b, sizeof(b), "%d dBm", s->noise_floor); ui_list_item(l, LV_SYMBOL_WIFI, TR("Bruit de fond", "Noise floor"), b); }
+        if(s->n >= 44) {
+            int k = snprintf(b, sizeof(b), "%d dBm · SNR ", s->last_rssi);
+            k += fmt_fixed(b + k, sizeof(b) - k, s->last_snr4 * 10 / 4, 10);
+            snprintf(b + k, sizeof(b) - k, " dB");
+            ui_list_item(l, LV_SYMBOL_WIFI, TR("Signal", "Signal"), b);
+        } else if(s->n >= 8) { snprintf(b, sizeof(b), "%d dBm", s->last_rssi); ui_list_item(l, LV_SYMBOL_WIFI, TR("Signal", "Signal"), b); }
+        if(s->n >= 16) {
+            snprintf(b, sizeof(b), "%lu", (unsigned long)s->recv);
+            ui_list_item(l, ICON_CHART, TR("Paquets reçus", "Packets in"), b);
+            snprintf(b, sizeof(b), "%lu", (unsigned long)s->sent);
+            ui_list_item(l, ICON_CHART, TR("Paquets émis", "Packets out"), b);
+        }
+        if(s->n >= 40) {
+            snprintf(b, sizeof(b), TR("%lu reçus · %lu émis", "%lu in · %lu out"), (unsigned long)s->recv_flood, (unsigned long)s->sent_flood);
+            ui_list_item(l, ICON_NETWORK, "Flood", b);
+            snprintf(b, sizeof(b), TR("%lu reçus · %lu émis", "%lu in · %lu out"), (unsigned long)s->recv_direct, (unsigned long)s->sent_direct);
+            ui_list_item(l, ICON_NETWORK, "Direct", b);
+        }
+        if(s->n >= 20) { fmt_duration(b, sizeof(b), s->air_tx_s); ui_list_item(l, ICON_TOWER, TR("Émission", "TX airtime"), b); }
+        if(s->n >= 52) { fmt_duration(b, sizeof(b), s->air_rx_s); ui_list_item(l, ICON_TOWER, TR("Réception", "RX airtime"), b); }
+        if(s->n >= 48) {
+            snprintf(b, sizeof(b), TR("%u flood · %u direct", "%u flood · %u direct"), s->dup_flood, s->dup_direct);
+            ui_list_item(l, LV_SYMBOL_COPY, TR("Doublons", "Duplicates"), b);
+        }
+        if(s->n >= 4) { snprintf(b, sizeof(b), "%u", s->tx_queue); ui_list_item(l, ICON_HOURGLASS, TR("File d'émission", "TX queue"), b); }
+        if(s->n >= 56 && (s->recv_errors || s->err_events)) {
+            snprintf(b, sizeof(b), "%lu · 0x%04x", (unsigned long)s->recv_errors, s->err_events);
+            ui_list_item(l, LV_SYMBOL_WARNING, TR("Erreurs de réception", "Receive errors"), b);
+        }
+    }
+    if(t->have_lpp) {
+        ui_list_note(l, TR("Mesures", "Readings"));
+        tl_lpp_rows(l, t->lpp, t->lpp_len);
+    }
+    if(t->state == MC_TL_DONE || t->state == MC_TL_FAILED || t->state == MC_TL_DENIED)
+        ui_list_note(l, TR("Un répéteur répond en invité sans mot de passe (mesures de base : batterie, température). "
+                           "Un capteur demande son mot de passe. Les requêtes suivent le chemin connu, sinon en flood.",
+                           "A repeater answers a guest without a password (basic readings: battery, temperature). "
+                           "A sensor asks for its password. Requests follow the known path, else flood."));
+}
+
+static void tl_tick(void) { if(tl_list && mc.tele.gen != tl_gen) tl_build(); }
+static void tl_deleted(lv_event_t *e) { (void)e; tl_list = 0; mc_tele_cancel(); }
+
+static void open_tele(mc_contact_t *ct)
+{
+    memcpy(tl_key, ct->key, 32);
+    snprintf(tl_title, sizeof(tl_title), "%s", ct->name);
+    lv_obj_t *p = ui_push_page(tl_title, tl_tick);
+    lv_obj_add_event_cb(p, tl_deleted, LV_EVENT_DELETE, 0);
+    tl_list = ui_list(p);
+    if(memcmp(mc.tele.key, ct->key, 32) || mc.tele.state == MC_TL_IDLE) mc_tele_request(ct->key, 0);
+    tl_build();
 }
 
 /* ---------------------------------------------------------------- main page */
@@ -2106,6 +2380,21 @@ static void sim_live_timer(lv_timer_t *t)          /* with tools/fake_radio.py: 
     lv_timer_delete(t);
     if(v == 36) { open_regions(0); rp_discover(0); }
     if(v == 40) { m_tab = TAB_REPEATERS; tabs_update(); list_rebuild(); nb_cb(0); }
+    if(v >= 47 && v <= 49) {                           /* telemetry: repeater (guest), sensor (refused), sensor + password */
+        for(int i = 0; i < mc.ncontacts; i++) {
+            mc_contact_t *c = &mc.contacts[i];
+            if(c->type != (v == 47 ? MC_T_REPEATER : MC_T_SENSOR)) continue;
+            if(v == 49) mc_tele_request(c->key, "jardin");
+            open_tele(c);
+            break;
+        }
+    }
+    if(v == 50) {                                      /* deep sleep and wake-up with the Bluetooth setting */
+        settings.mesh_ble_sleep = 1;
+        mc_suspend();
+        mc_resume();
+        m_tab = TAB_RADIO; tabs_update(); list_rebuild();
+    }
     if(v == 37) {
         join_done("Rando");
         mc_set_chan_region(1, "landes");
@@ -2120,6 +2409,19 @@ static void sim_live_timer(lv_timer_t *t)          /* with tools/fake_radio.py: 
  * 29 quick messages, 30 channel with region, 31 channel page, 32 unread line, 33 sync, 34 older messages loaded */
 void mesh_sim(int view)
 {
+    if(view == 42) {                                   /* reply: automatic capital after "@[name] " */
+        mc_conv_t c = { 0, 0, { 0 } };
+        open_chat(&c);
+        lv_textarea_set_text(ch_ta, "@[Alice] ");
+        kb_show(1);
+        return;
+    }
+    if(view == 43 || view == 44) {                     /* telemetry of a repeater (44: scrolled down) */
+        extern void mc_sim_tele(void);
+        mc_sim_tele(); det_c = &mc.contacts[0]; open_tele(&mc.contacts[0]);
+        if(view == 44) { lv_obj_update_layout(tl_list); lv_obj_scroll_to_y(tl_list, SCR_H - 40, LV_ANIM_OFF); }
+        return;
+    }
     if(view == 17 || view == 18) { m_tab = view - 16; tabs_update(); list_rebuild(); }
     if(view == 26) { open_regions(0); return; }
     if(view == 30) { mc_conv_t c = { 0, 1, { 0 } }; open_chat(&c); return; }        /* #landes: its region, received ones */
@@ -2132,7 +2434,7 @@ void mesh_sim(int view)
         mc.nb_found = 1;
         m_tab = TAB_REPEATERS; tabs_update(); list_rebuild(); return;
     }
-    if(view == 36 || view == 37 || view == 40) { lv_timer_create(sim_live_timer, 100, (void *)(intptr_t)view); return; }
+    if(view == 36 || view == 37 || view == 40 || (view >= 47 && view <= 50)) { lv_timer_create(sim_live_timer, 100, (void *)(intptr_t)view); return; }
     if(view == 35) {                                   /* first emoji of a page (was taken for its category key) */
         mc_conv_t c = { 0, 0, { 0 } };
         open_chat(&c); kb_show(1);
@@ -2143,7 +2445,12 @@ void mesh_sim(int view)
     }
     if(view == 34) { mc_conv_t c = { 0, 2, { 0 } }; open_chat(&c); ch_load_older(); ch_load_older(); lv_obj_scroll_to_y(ch_msgs, 0, LV_ANIM_OFF); return; }
     if(view == 21) { lv_timer_create(sim_send_timer, 100, 0); return; }
-    if(view == 23) { m_tab = TAB_RADIO; tabs_update(); list_rebuild(); return; }
+    if(view == 23 || view == 45 || view == 46) {       /* radio tab; 45: its Bluetooth part, 46: its clock */
+        m_tab = TAB_RADIO; tabs_update(); list_rebuild();
+        if(view > 23) { lv_obj_update_layout(m_list); lv_obj_scroll_to_y(m_list, lv_obj_get_y(view == 45 ? r_ble : r_clock) - 80, LV_ANIM_OFF); }
+        if(view == 46) { mc.rtime_ahead = 260; r_tick(); }
+        return;
+    }
     if(view == 25) { lv_timer_create(sim_dm_timer, 100, 0); return; }
     if(view == 24) { open_details(&mc.contacts[0]); return; }
     if(view >= 19) {

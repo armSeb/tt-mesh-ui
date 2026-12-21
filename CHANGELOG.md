@@ -2,6 +2,22 @@
 
 # Changelog
 
+## 1.2.0 — automatic capitals, deep sleep, radio telemetry
+
+- Message keyboard: automatic capital at the start of a message, after a reply's `@[name]` (as on
+  the T-Watch Ultra) and after `. ! ?`. Shift still gives a lower-case letter; caps lock is untouched.
+- "Power off" is now **Deep sleep** (Power menu, settings): it is a suspend, and the MeshCore radio
+  keeps receiving.
+- Setting to turn the radio's **Bluetooth off during deep sleep**, back on at wake-up (Settings ›
+  Sleep, or the Radio tab). Needs the new companion patch `meshcore/0002-*.patch` (`get ble`,
+  `set ble on|off`).
+- The radio's clock takes the GPS time as soon as the GPS has a fix (before: only after 30 min of
+  running), then every 30 min. A radio whose clock is ahead refuses it (MeshCore never goes back): the
+  Radio tab shows by how much.
+- **Status and telemetry** of a repeater, room server or sensor (node details): login (guest, or a
+  password kept in the flash), status (battery, uptime, noise floor, signal, packets, airtime) and
+  Cayenne LPP readings.
+
 ## 1.1.0 — maps of a whole country
 
 - `mkmap.py` converts a whole country (France, 4.8 GB of `.pbf`) on an ordinary PC: above 300 MB
