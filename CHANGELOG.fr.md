@@ -11,7 +11,8 @@
   et la radio MeshCore continue de recevoir.
 - Réglage pour **couper le Bluetooth de la radio pendant la veille profonde**, rallumé au réveil
   (Paramètres › Veille, ou l'onglet Radio). Demande le nouveau patch du compagnon
-  `meshcore/0002-*.patch` (`get ble`, `set ble on|off`).
+  `meshcore/0002-*.patch` (`get ble`, `set ble on|off`, rallumé tout seul après 12 h ; aussi `start dfu`
+  pour une mise à jour OTA par Bluetooth).
 - L'horloge de la radio prend l'heure du GPS dès que le GPS a un fix (avant : seulement après 30 min
   de marche), puis toutes les 30 min. Une radio en avance la refuse (MeshCore ne recule jamais) :
   l'onglet Radio indique de combien.

@@ -60,7 +60,10 @@ DIO2 = commutateur RF, TCXO 1,8 V sur DIO3, alimentation 3,3 V.
 - Bluetooth : avec le patch `0002`, Paramètres › Veille (ou l'onglet Radio) peut couper le Bluetooth
   de la radio pendant la veille profonde : le téléphone lâche la radio et sa batterie dure plus
   longtemps. Il se rallume au réveil (et chaque fois que le TomTom le trouve éteint hors veille). Rien
-  n'est enregistré dans la radio : elle démarre toujours Bluetooth allumé.
+  n'est enregistré dans la radio : elle démarre toujours Bluetooth allumé, et le rallume d'elle-même
+  12 h après `set ble off`, au cas où le TomTom aurait disparu. Le patch ajoute aussi `start dfu` : la
+  radio redémarre dans le mode OTA Bluetooth de son bootloader, pour la mettre à jour avec le
+  `firmware.zip` de la compilation (nRF DFU ou nRF Connect).
 - État et télémétrie d'un répéteur, d'un salon ou d'un capteur (appui long dessus, puis « État et
   télémétrie ») : le TomTom se connecte (mot de passe vide = invité sur un répéteur ; sinon il le
   demande, et le garde dans `/mnt/flash/tt-mesh-ui.logins`), puis demande l'état (batterie, durée de

@@ -59,7 +59,9 @@ DIO2 = RF switch, 1.8 V TCXO on DIO3, 3.3 V supply.
 - Bluetooth: with the `0002` patch, Settings › Sleep (or the Radio tab) can turn the radio's
   Bluetooth off during deep sleep: the phone lets go of the radio and its battery lasts longer. It
   comes back on at wake-up (and whenever the TomTom finds it off while awake). Not saved in the radio:
-  it always starts with Bluetooth on.
+  it always starts with Bluetooth on, and turns it back on by itself 12 h after `set ble off`, in case
+  the TomTom is gone. The patch also adds `start dfu`: the radio restarts into its bootloader's
+  Bluetooth OTA mode, to update it with the build's `firmware.zip` (nRF DFU or nRF Connect).
 - Status and telemetry of a repeater, room server or sensor (touch and hold it, then "Status and
   telemetry"): the TomTom logs in (blank password = guest on a repeater; otherwise it asks, and keeps
   the password in `/mnt/flash/tt-mesh-ui.logins`), then asks for the status (battery, uptime, noise

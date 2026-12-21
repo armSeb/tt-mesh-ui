@@ -10,7 +10,7 @@
   keeps receiving.
 - Setting to turn the radio's **Bluetooth off during deep sleep**, back on at wake-up (Settings ›
   Sleep, or the Radio tab). Needs the new companion patch `meshcore/0002-*.patch` (`get ble`,
-  `set ble on|off`).
+  `set ble on|off`, back on by itself after 12 h; also `start dfu` for a Bluetooth OTA update).
 - The radio's clock takes the GPS time as soon as the GPS has a fix (before: only after 30 min of
   running), then every 30 min. A radio whose clock is ahead refuses it (MeshCore never goes back): the
   Radio tab shows by how much.
