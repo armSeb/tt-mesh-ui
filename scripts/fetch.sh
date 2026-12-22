@@ -24,6 +24,7 @@ clone kernel   https://github.com/LeddaZ/opentom-kernel.git  cc70c3ea60f9bdf7a46
 clone busybox  https://github.com/mirror/busybox.git         d9e0c438e10e2155513e5d26498af472c5137d65   # 1_22_1
 clone lvgl     https://github.com/lvgl/lvgl.git              933b2352bfec08b231e289546286aa0ef63d5ef8   # release/v9.2
 clone libxmp   https://github.com/libxmp/libxmp.git          5c63c2f7809dc6f17342df738a3dde5ca65221c9
+clone xz-embedded https://github.com/tukaani-project/xz-embedded.git 52f2742ffcc8e19ad8fed94c03b8b16337b28bd0
 
 # TomTom toolchain gcc 3.3.4 / glibc 2.3.2 (OABI, i386 host binaries), mirrored by navit
 TC=toolchain_redhat_gcc-3.3.4_glibc-2.3.2-20060131a.tar.gz

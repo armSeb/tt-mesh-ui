@@ -109,8 +109,13 @@ Demo: `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (pictu
   projection, simplification per zoom, 256 px tiles cut as a quadtree, int16 coordinates in 1/16 px as
   delta + varint, labels placed and de-duplicated on the PC (street names follow the road), glyph
   atlas with halo inside the file.
-- `--light` (whole countries): geometry up to z16, z17 = labels only over the enlarged z16 geometry,
-  no buildings, small areas dropped, simplified outlines.
+- `--light` (whole countries): geometry up to z15, z16-17 = labels only over the enlarged z15
+  geometry, no buildings, small areas dropped, simplified outlines, street names repeated every
+  max(4 × width, 512 px) instead of max(2.5 × width, 260 px). `--drop GRASS,PATH` leaves classes out.
+  France `--light` with the 1.1.0 settings: 3.7 GB, of which labels 42 % (z16-17 are almost only
+  labels) and woods, grass and farmland 23 % (`ttmstat`-style counts).
+- `tools/mkmap/repack.py old.ttm new.ttm [--drop ...]`: rewrites a format 1 map in format 2 in
+  minutes (no new conversion); the picture is the same, bit for bit.
 - Split mode (`tools/mkmap/split.py`, above 300 MB of `.pbf` or `--split yes`): `osmium tags-filter`,
   one scan that stores every feature whole and projected in buckets (z11 tiles, one file per first
   zoom of its class), then cells = tiles of the grid, as separate processes (`--jobs`, memory budget
@@ -123,13 +128,22 @@ Demo: `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (pictu
   coastline point has it on its right (land near a coastline cut by the extract border). Tiles of
   open sea are written at zmin and every 6 zooms only; the renderer draws a missing tile from its
   nearest ancestor (up to 6 zooms, without labels).
-- TTMAP v1 format: 64-byte header (magic `TTMAP\1`, zmin, zmax, flags: bit 0 = sea outside the box,
+- TTMAP format 1: 64-byte header (magic `TTMAP\1`, zmin, zmax, flags: bit 0 = sea outside the box,
   high byte = geometry max zoom; +44 number of parts, +45 this part, +48 offset of the index samples,
   +52 their step, 128), zoom table, (y, x) sorted index of 16 bytes per tile, samples (z, y, x of every
   128th entry), glyph table, bitmaps, then the tiles (layers: class, type, count, bytes; then labels:
   colour, halo, font, glyphs). The renderer keeps the samples and reads one 2 KB block of the index
   per lookup (4 blocks cached). Above 2 GiB, `france.2.ttm`... hold the next tiles (offsets stay
   below 2^31 for the device's signed `lseek`).
+- Format 2 (magic `TTMAP\2`, written by mkmap since 1.3.0; `MKMAP_FORMAT=1` for older firmware): the
+  same layout, but tiles go by blocks of up to 64 consecutive tiles and 64 KB, each stored as
+  compressed size (u32), raw size (u32), then an xz stream (LZMA2, 64 KB dictionary, no check); the
+  raw block starts with the offset of each tile (u32). An index entry gives the block's offset and, in
+  its length field, the tile's place in the block (high byte) and its length (low 24 bits). Labels are
+  compact: glyph id, x and y as differences from the previous glyph (zigzag varints), angle as a byte
+  difference. Decoded by xz-embedded (single-call mode); 4 decompressed blocks are cached. Mayotte:
+  −31 % (full map), −35 % (`--light`); gzip on a whole file gives about −20 % and cannot be read
+  tile by tile.
 - `app/map/ttmap.c`: non-zero scanline rasteriser, 4 sub-lines, exact horizontal coverage, union per
   class; strokes = quads + discs, dashes; glyphs rotated with bilinear filtering. The ARM rendering is
   bit-identical to the PC one (`make maprender`).

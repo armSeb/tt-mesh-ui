@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 1.3.0 — compressed maps
+
+- **Maps about a third smaller** (format 2): tiles compressed by blocks (xz) and street names stored
+  compactly, with the same picture. The firmware still reads older maps; maps of format 2 need
+  this firmware (`MKMAP_FORMAT=1` makes maps for an older one).
+- `tools/mkmap/repack.py`: converts an existing map to format 2 in minutes, without reading the
+  OpenStreetMap extract again; `--drop GRASS,PATH` leaves classes out (also for mkmap).
+- `--light` maps: geometry up to z15 (drawn enlarged at z16-17, with their street names) and street
+  names repeated less often.
+
 ## 1.2.0 — automatic capitals, deep sleep, radio telemetry
 
 - Message keyboard: automatic capital at the start of a message, after a reply's `@[name]` (as on
