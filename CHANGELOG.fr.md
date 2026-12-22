@@ -2,6 +2,19 @@
 
 # Historique des versions
 
+## 1.4.0 — les nœuds MeshCore sur la carte
+
+- La **Carte affiche les relais, salons, capteurs et contacts MeshCore** qui annoncent une position,
+  avec une icône et une couleur par type, et leur nom quand il y a la place. Les nœuds trop proches
+  sont regroupés sous leur nombre : le toucher zoome jusqu'à les séparer, ou en donne la liste quand
+  ils sont au même endroit.
+- Toucher un nœud affiche sa distance, sa direction et sa dernière annonce ; toucher cette fiche ouvre
+  ses détails.
+- Nouveau bouton : relais et contacts, relais seuls, ou rien (mémorisé, `map_mesh=`).
+- Détails d'un nœud : « Voir sur la carte ».
+- Carte : un doigt qui tremble pendant un appui ne la déplace plus. Les distances sous 10 km utilisent
+  la virgule en français.
+
 ## 1.3.0 — cartes compressées
 
 - **Cartes environ un tiers plus petites** (format 2) : tuiles compressées par blocs (xz) et noms de

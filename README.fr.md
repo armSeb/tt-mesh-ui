@@ -38,7 +38,7 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
   et télémétrie des répéteurs et capteurs, recherche, historique sur la carte SD, synchronisation au
   réveil, horloge de la radio réglée par le GPS.
 * **Carte** : cartes vectorielles OpenStreetMap compilées sur PC (`make map`), rendu anticrénelé en
-  entiers dans un processus séparé, position GPS.
+  entiers dans un processus séparé, position GPS, relais et contacts MeshCore qui annoncent une position.
 * **GPS** (vitesse, cap, position, DOP) et **Satellites** (vue du ciel, niveaux de signal).
   Le GPS règle l'horloge système (UTC), recopiée dans l'horloge temps réel.
 * **Musique** : modules XM/MOD/S3M/IT de la carte SD, navigation dans les dossiers, spectre,

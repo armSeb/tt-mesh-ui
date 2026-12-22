@@ -813,6 +813,7 @@ static const mc_msg_t *msg_of_seq(uint32_t seq)
     return mc_msg_at(seq - first);
 }
 
+static int ch_on_screen(void) { return ch_page && !lv_obj_has_flag(ch_page, LV_OBJ_FLAG_HIDDEN); }   /* also opened from the map */
 static int ch_at_bottom(void) { return lv_obj_get_scroll_bottom(ch_msgs) < 40; }
 
 static void ch_down_update(void)
@@ -854,7 +855,7 @@ static void ch_update(int force)
         if(m->status == MC_ST_FAILED) lv_obj_set_style_bg_color(lv_obj_get_parent(ch_out[k].meta), COL_FAILED, 0);
         ch_out[k].sig = msg_sig(m);
     }
-    if(ui_app_visible(&app_mesh)) mc_conv_read(&ch_conv);
+    if(ch_on_screen()) mc_conv_read(&ch_conv);
     ch_gen = mc.gen;
     if(added && !force) {
         lv_obj_update_layout(ch_msgs);
@@ -974,7 +975,7 @@ static void ch_tick(void)
 void mesh_notify(const mc_msg_t *m)
 {
     if(!m->conv.is_dm && !m->mention) return;
-    if(ch_page && mc_conv_eq(&ch_conv, &m->conv) && ui_app_visible(&app_mesh)) return;   /* already reading it */
+    if(mc_conv_eq(&ch_conv, &m->conv) && ch_on_screen()) return;   /* already reading it */
     if(settings.mesh_sound) audio_cmd(ACMD_CHIME, 0);
     char b[96];
     snprintf(b, sizeof(b), TR(ICON_COMMENT "  %s : %.40s%s", ICON_COMMENT "  %s: %.40s%s"), m->conv.is_dm ? mc_conv_name(&m->conv) : m->from,
@@ -1117,12 +1118,52 @@ static const char *type_name(int t)
     return TR("Inconnu", "Unknown");
 }
 
+const char *mesh_node_icon(const mc_contact_t *c)
+{
+    return c->type == MC_T_REPEATER ? ICON_TOWER : c->type == MC_T_ROOM ? ICON_USERS : c->type == MC_T_SENSOR ? ICON_CHIP : ICON_USER;
+}
+
+uint32_t mesh_node_color(const mc_contact_t *c)
+{
+    return c->type == MC_T_REPEATER ? 0x0e7490 : c->type == MC_T_ROOM ? 0x8957e5 : c->type == MC_T_SENSOR ? 0xb45309 : name_color(c->name);
+}
+
+/* distance and direction from us; 0 if one of the positions is unknown */
+static int fmt_dist(char *b, int n, const mc_contact_t *ct)
+{
+    b[0] = 0;
+    if(!(ct->lat || ct->lon) || !gps.valid) return 0;
+    double la1 = gps.lat_e6 / 1e6 * M_PI / 180, la2 = ct->lat / 1e6 * M_PI / 180;
+    double dl = (ct->lon - gps.lon_e6) / 1e6 * M_PI / 180;
+    double d = 6371.0 * acos(fmin(1.0, sin(la1) * sin(la2) + cos(la1) * cos(la2) * cos(dl)));
+    double brg = atan2(sin(dl) * cos(la2), cos(la1) * sin(la2) - sin(la1) * cos(la2) * cos(dl)) * 180 / M_PI;
+    static const char *dirs_fr[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+    static const char *dirs_en[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+    const char **dirs = TR(dirs_fr, dirs_en);
+    if(brg < 0) brg += 360;
+    int hm = (int)(d * 10 + 0.5);                 /* hundreds of metres */
+    if(hm < 100) snprintf(b, n, TR("%d,%d km %s", "%d.%d km %s"), hm / 10, hm % 10, dirs[(int)((brg + 22.5) / 45) % 8]);
+    else snprintf(b, n, "%d km %s", (int)(d + 0.5), dirs[(int)((brg + 22.5) / 45) % 8]);
+    return 1;
+}
+
+void mesh_node_sub(const mc_contact_t *c, char *d, int n)
+{
+    char dist[32], ago[32];
+    fmt_dist(dist, sizeof(dist), c);
+    fmt_ago(ago, sizeof(ago), c->heard > c->last_advert ? c->heard : c->last_advert);
+    snprintf(d, n, "%s%s%s%s%s", dist, dist[0] ? " · " : "", ago, ago[0] ? " · " : "",
+             c->type == MC_T_ROOM ? TR("Salon", "Room") : type_name(c->type));
+}
+
 static mc_contact_t *det_c;
+static void det_map_cb(lv_event_t *e) { (void)e; map_show_node(det_c->key); }
 static void det_msg_cb(lv_event_t *e)
 {
     (void)e;
     mc_conv_t c; memset(&c, 0, sizeof(c));
     c.is_dm = 1; memcpy(c.key, det_c->key, 6);
+    mc_hist_check();                              /* from the map: the MeshCore app may never have been opened */
     open_chat(&c);
 }
 
@@ -1172,18 +1213,11 @@ static void open_details(mc_contact_t *ct)
     }
     snprintf(b, sizeof(b), "%02x%02x%02x%02x%02x%02x…", ct->key[0], ct->key[1], ct->key[2], ct->key[3], ct->key[4], ct->key[5]);
     ui_list_item(l, LV_SYMBOL_EYE_OPEN, TR("Clé publique", "Public key"), b);
-    if((ct->lat || ct->lon) && gps.valid) {
-        double la1 = gps.lat_e6 / 1e6 * M_PI / 180, la2 = ct->lat / 1e6 * M_PI / 180;
-        double dl = (ct->lon - gps.lon_e6) / 1e6 * M_PI / 180;
-        double d = 6371.0 * acos(fmin(1.0, sin(la1) * sin(la2) + cos(la1) * cos(la2) * cos(dl)));
-        double brg = atan2(sin(dl) * cos(la2), cos(la1) * sin(la2) - sin(la1) * cos(la2) * cos(dl)) * 180 / M_PI;
-        static const char *dirs_fr[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
-        static const char *dirs_en[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-        const char **dirs = TR(dirs_fr, dirs_en);
-        if(brg < 0) brg += 360;
-        if(d < 10) snprintf(b, sizeof(b), "%.1f km %s", d, dirs[(int)((brg + 22.5) / 45) % 8]);
-        else snprintf(b, sizeof(b), "%.0f km %s", d, dirs[(int)((brg + 22.5) / 45) % 8]);
-        ui_list_item(l, ICON_COMPASS, TR("Distance", "Distance"), b);
+    if(fmt_dist(b, sizeof(b), ct)) ui_list_item(l, ICON_COMPASS, TR("Distance", "Distance"), b);
+    if(ct->lat || ct->lon) {
+        lv_obj_t *it = ui_list_item(l, ICON_GLOBE, TR("Voir sur la carte", "Show on the map"), "");
+        lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(it, det_map_cb, LV_EVENT_CLICKED, 0);
     }
     if(ct->type == MC_T_CHAT) {
         lv_obj_t *it = ui_list_item(l, ICON_COMMENT, TR("Envoyer un message", "Send a message"), "");
@@ -1203,6 +1237,8 @@ static void open_details(mc_contact_t *ct)
     ui_list_note(l, TR("Le chemin est réappris à la prochaine annonce ou au prochain message (envoyé en flood).", "The path is learnt again from the next advert or message (sent as flood)."));
 }
 
+
+void mesh_open_node(mc_contact_t *c) { open_details(c); }
 
 /* ---------------------------------------------------------------- text editor page */
 

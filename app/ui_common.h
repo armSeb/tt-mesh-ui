@@ -92,6 +92,7 @@ int  ui_app_visible(const app_t *a);     /* app (or one of its sub-pages) on scr
 void ui_retitle(void);                   /* refresh the status bar title of the top page */
 int  mesh_unread(void);                  /* unread MeshCore messages (status bar) */
 int  mesh_syncing(void);                 /* messages of the radio's queue read so far, 0 = no sync */
+void map_show_node(const uint8_t *key32); /* map centred on a MeshCore node */
 void ui_power_menu(void);
 void ui_save_soon(int ms);
 

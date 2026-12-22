@@ -69,6 +69,9 @@ DIO2 = commutateur RF, TCXO 1,8 V sur DIO3, alimentation 3,3 V.
   demande, et le garde dans `/mnt/flash/tt-mesh-ui.logins`), puis demande l'état (batterie, durée de
   marche, bruit de fond, dernier signal, paquets, temps d'antenne, doublons) et les mesures Cayenne
   LPP (tension, température, humidité, pression, position…). Un invité n'a que les mesures de base.
+- Carte : les nœuds de la liste de contacts de la radio dont l'annonce contient une position sont
+  affichés sur la Carte. Un nœud qui ne partage pas sa position, ou que la radio n'a pas gardé en
+  contact, n'y est pas.
 - Rien d'autre ne doit écrire sur l'UART0 (ni le noyau, ni `/etc/rc`) : voir `patches/kernel/0002`.
 - Test sans radio : `python3 tools/fake_radio.py &` puis le simulateur (voir
   [development.fr.md](development.fr.md)).

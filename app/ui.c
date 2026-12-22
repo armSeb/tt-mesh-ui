@@ -795,6 +795,7 @@ void ui_sim(int view)
     case 9: ui_power_menu(); break;
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
+    case 51: case 52: case 53: case 54: case 55: case 56: { extern void map_sim(int); ui_open(&app_map); map_sim(view); break; }
     case 15: { extern void calib_start(void); calib_start(); break; }
     case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }

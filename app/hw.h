@@ -29,6 +29,7 @@ typedef struct {
     int mesh_sound;        /* chime on private messages and mentions */
     int mesh_gps;          /* share the GPS position in MeshCore adverts */
     int mesh_ble_sleep;    /* turn the radio's Bluetooth off during deep sleep */
+    int map_mesh;          /* MeshCore nodes on the map: 0 all, 1 repeaters, 2 none */
     int lang;              /* LANG_EN / LANG_FR (i18n.h) */
 } settings_t;
 
