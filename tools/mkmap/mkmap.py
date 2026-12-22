@@ -304,6 +304,25 @@ class Coast:
         if not pieces:
             c = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
             return r if self.is_sea(np.array(c)) else None
+        # a coastline that stops inside rect (cut by the extract's border, or a gap in the data)
+        # would leave a dangle that splits nothing: one face, all sea or all land. Carry it on
+        # straight to the edge of rect.
+        diag = math.hypot(rect[2] - rect[0], rect[3] - rect[1])
+        eps = 1e-6 * diag
+        for ln in shapely.get_parts(shapely.line_merge(shapely.union_all(pieces))):
+            c = np.asarray(ln.coords)[:, :2]
+            if len(c) < 2 or (c[0] == c[-1]).all():
+                continue
+            for p, q in ((c[0], c[1]), (c[-1], c[-2])):
+                if min(p[0] - rect[0], rect[2] - p[0], p[1] - rect[1], rect[3] - p[1]) <= eps:
+                    continue                  # on the edge: not a dangle
+                d = p - q
+                n = math.hypot(*d)
+                if n == 0:
+                    continue
+                ray = shapely.clip_by_rect(G.LineString([p, p + d / n * 2 * diag]), *rect)
+                if not ray.is_empty:
+                    pieces.append(ray)
         net = shapely.union_all(pieces + [r.exterior])
         faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(net)))
         sea = [f for f in faces if self.is_sea(np.array(f.point_on_surface().coords[0]))]

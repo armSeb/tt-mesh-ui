@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 1.3.1 — sea near the end of a coastline
+
+- mkmap: a coastline that stops inside a tile (cut by the extract's border, e.g. France at the
+  Spanish border) no longer paints the whole tile as sea (Biarritz / Bayonne at z9) or as land: it
+  is carried on straight to the edge of the tile. Maps must be converted again to get the fix.
+
 ## 1.3.0 — compressed maps
 
 - **Maps about a third smaller** (format 2): tiles compressed by blocks (xz) and street names stored
