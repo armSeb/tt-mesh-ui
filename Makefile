@@ -104,9 +104,12 @@ map: $(SRC)/.fetched
 	@test -n "$(PBF)" || { echo "usage: make map PBF=region.osm.pbf"; exit 1; }
 	@mkdir -p $(OUT)
 	python3 tools/mkmap/mkmap.py --lvgl $(SRC)/lvgl $(PBF) $(OUT)/$(basename $(basename $(notdir $(PBF)))).ttm
-maprender: tools/mkmap/maprender.c app/map/ttmap.c app/map/ttmap.h
+XZDIR := $(SRC)/xz-embedded
+maprender: tools/mkmap/maprender.c app/map/ttmap.c app/map/ttmap.h $(SRC)/.fetched
 	@mkdir -p $(BUILD)/tools
-	$(CC) -O2 -DTTMAP_HOST -Iapp/map -o $(BUILD)/tools/maprender tools/mkmap/maprender.c app/map/ttmap.c -lm
+	$(CC) -O2 -DTTMAP_HOST -DXZ_DEC_SINGLE -Iapp/map -I$(XZDIR)/linux/include/linux -I$(XZDIR)/userspace \
+		-o $(BUILD)/tools/maprender tools/mkmap/maprender.c app/map/ttmap.c \
+		$(addprefix $(XZDIR)/linux/lib/xz/,xz_crc32.c xz_dec_stream.c xz_dec_lzma2.c) -lm
 
 # ------------------------------------------------------------------ install
 install: $(OUT)/ttsystem

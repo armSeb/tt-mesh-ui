@@ -452,7 +452,7 @@ def place_streets(d, gl, z, col, own=None):
             L = line.length
             if L < W + 24:
                 continue
-            spacing = max(W * 2.5, 260.0)
+            spacing = max(W * LABEL_REPEAT, LABEL_GAP)
             cands = [L / 2]
             k = 1
             while L / 2 + k * spacing + W / 2 < L - 8:
@@ -593,6 +593,7 @@ CLS_MINZ = {c[0]: c[3] for c in CLASSES}
 CLS_MINAREA = {c[0]: c[4] for c in CLASSES}
 # --light: country-sized maps (no buildings, larger minimum areas, z16 max)
 DROP = set()
+LABEL_REPEAT, LABEL_GAP = 2.5, 260.0    # a street name again every max(width * REPEAT, GAP) px
 AREA_MUL = 1.0
 AREA_SIMPLIFY = 0.35          # px; land use outlines can be coarser than roads
 
@@ -729,26 +730,135 @@ def glyph_bytes(glyphs, base):
     return bytes(gtab + gdata)
 
 
-def write_ttm(path, zmin, zmax, keys, lens, blobs, glyphs, box, sea_bg, gzmax, part_max=None):
+FORMAT = int(os.environ.get("MKMAP_FORMAT", 2))   # 1: maps for firmware before 1.3.0
+BLOCK_TILES = 64             # format 2: tiles per compressed block...
+BLOCK_RAW = 64 << 10         # ...and bytes before compression (a bigger tile is a block alone)
+
+
+def tile_v2(blob, drop=None):
+    """tile blob of format 1 (encode_tile) -> format 2: the classes of drop removed, and the
+    labels written compactly (glyph id, then x and y as the difference from the previous glyph,
+    as zigzag varints; the angle as a byte difference). Lossless: the same picture."""
+    nl, nr = struct.unpack_from("<HH", blob, 0)
+    p, layers = 4, []
+    for _ in range(nl):
+        ln = struct.unpack_from("<I", blob, p + 4)[0]
+        if not drop or blob[p] not in drop:
+            layers.append(blob[p:p + 8 + ln])
+        p += 8 + ln
+    out = bytearray(struct.pack("<HH", len(layers), nr))
+    for l in layers:
+        out += l
+    for _ in range(nr):
+        out += blob[p:p + 6]
+        ng = blob[p + 5]
+        p += 6
+        px = py = pa = 0
+        for _ in range(ng):
+            gid, x, y, a = struct.unpack_from("<HhhB", blob, p)
+            p += 7
+            varint(out, gid); varint(out, zz(x - px) & 0xFFFFFFFF); varint(out, zz(y - py) & 0xFFFFFFFF)
+            out.append((a - pa) & 255)
+            px, py, pa = x, y, a
+    return bytes(out)
+
+
+def _compress(raw):
+    import lzma
+    return lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_NONE,
+                         filters=[{"id": lzma.FILTER_LZMA2, "preset": 9, "dict_size": 1 << 16}])
+
+
+def _pack_block(job):
+    """format 1 tiles -> one block. Raw block: offset of each tile (u32, from the block start),
+    then the tiles (format 2); on disk: compressed size (u32), raw size (u32), xz stream (LZMA2,
+    no check). Returns the block and the length of each tile."""
+    tiles = [tile_v2(b, job[1]) for b in job[0]]
+    head = 4 * len(tiles)
+    offs, o = [], head
+    for t in tiles:
+        offs.append(o); o += len(t)
+    raw = struct.pack("<%dI" % len(tiles), *offs) + b"".join(tiles)
+    c = _compress(raw)
+    return struct.pack("<II", len(c), len(raw)) + c, [len(t) for t in tiles]
+
+
+def _blocks_v2(keys, blobs, drop, tmp):
+    """format 2: tiles -> compressed blocks in the file tmp. Returns per block (first tile,
+    number of tiles, bytes) and the length of every tile once converted."""
+    import multiprocessing
+    tlen = []
+    drop = frozenset(drop or ())
+
+    def gen():          # blocks cut on the format 1 sizes (format 2 is never larger)
+        cur, size = [], 0
+        for b in blobs:
+            b = bytes(b)
+            if cur and (len(cur) >= BLOCK_TILES or size + len(b) > BLOCK_RAW):
+                yield (cur, drop)
+                cur, size = [], 0
+            cur.append(b); size += len(b)
+        if cur:
+            yield (cur, drop)
+    blocks, first = [], 0
+    jobs = max(1, (os.cpu_count() or 1))
+    g = gen()
+    with open(tmp, "wb") as fo, multiprocessing.Pool(jobs) as pool:
+        while True:                            # by batches: memory stays bounded
+            batch = [x for _, x in zip(range(256 * jobs), g)]
+            if not batch:
+                break
+            for data, tl in pool.map(_pack_block, batch, chunksize=16):
+                n = len(tl)
+                tlen += tl
+                blocks.append((first, n, len(data)))
+                first += n
+                fo.write(data)
+            if len(blocks) // (256 * jobs) % 50 == 0:
+                log("compressed %d / %d tiles" % (first, len(keys)))
+    return blocks, np.array(tlen, dtype=np.int64)
+
+
+def write_ttm(path, zmin, zmax, keys, lens, blobs, glyphs, box, sea_bg, gzmax, part_max=None, drop=None):
     """Write a map. keys: (n, 3) array of z, x, y sorted by (z, y, x); lens: blob sizes; blobs:
-    iterable of the blobs in that order. Above part_max bytes the map is cut into several files
-    holding consecutive tiles (header byte 44: number of parts, 45: this part, from 1)."""
+    iterable of the blobs (format 1, as encode_tile makes them) in that order. Above part_max
+    bytes the map is cut into several files holding consecutive tiles (header byte 44: number of
+    parts, 45: this part, from 1).
+    Format 2 (magic TTMAP 2): tiles go by blocks of up to BLOCK_TILES consecutive tiles, each
+    compressed (xz/LZMA2); an index entry gives the offset of its block and, in its length field,
+    the tile's position in the block (high byte) and its length (low 24 bits). Labels compact
+    (tile_v2). drop: class ids left out (format 2 only)."""
     part_max = part_max or PART_MAX
     keys = np.asarray(keys, dtype=np.int64).reshape(-1, 3)
     lens = np.asarray(lens, dtype=np.int64)
     nz = zmax - zmin + 1
     gsize = len(glyph_bytes(glyphs, 0))
     fixed = 64 + 8 * nz + gsize + 12
+    v2 = FORMAT >= 2
+    tmp = None
+    if v2:
+        tmp = path + ".blocks.tmp"
+        blocks, tlen = _blocks_v2(keys, blobs, drop, tmp)
+        units = [(f, f + n, sz) for f, n, sz in blocks]      # cut parts at block boundaries
+    else:
+        units = [(i, i + 1, int(lens[i])) for i in range(len(keys))]
     cuts, start, size = [], 0, fixed           # parts: [start, end) in tile order
-    for i in range(len(keys)):
-        if size + 16 + lens[i] > part_max and i > start:
-            cuts.append((start, i)); start, size = i, fixed
-        size += 16 + int(lens[i]) + (12 if (i - start) % SAMPLE == 0 else 0)
+    for a, b, sz in units:
+        add = 16 * (b - a) + sz + 12 * ((b - start + SAMPLE - 1) // SAMPLE - (a - start + SAMPLE - 1) // SAMPLE)
+        if size + add > part_max and a > start:
+            cuts.append((start, a)); start, size = a, fixed
+            add = 16 * (b - a) + sz + 12 * ((b - a + SAMPLE - 1) // SAMPLE)
+        size += add
     cuts.append((start, len(keys)))
     s = 2.0 ** (zmax - ZB)
     flags = 1 if sea_bg else 0                 # bit 0: outside the data box, draw sea
     flags |= (gzmax if gzmax < zmax else 0) << 8   # high byte: last zoom with geometry (0: zmax)
-    it = iter(blobs)
+    magic = b"TTMAP\x02\x00\x00" if v2 else MAGIC
+    if v2:
+        bi = 0
+        src = open(tmp, "rb")
+    else:
+        it = iter(blobs)
     total = 0
     for pi, (a, b) in enumerate(cuts):
         k = keys[a:b]
@@ -765,22 +875,40 @@ def write_ttm(path, zmin, zmax, keys, lens, blobs, glyphs, box, sea_bg, gzmax, p
         gb = glyph_bytes(glyphs, glyph_off)
         off = glyph_off + len(gb)
         index = bytearray()
-        for i in range(a, b):
-            index += struct.pack("<IIII", int(keys[i, 1]), int(keys[i, 2]), off, int(lens[i]))
-            off += int(lens[i])
-        hdr = MAGIC + struct.pack("<BBHIIIIiiii", zmin, zmax, flags, b - a, index_off, glyph_off, len(glyphs),
+        if v2:
+            pb = []                            # the blocks of this part
+            while bi < len(blocks) and blocks[bi][0] < b:
+                pb.append(blocks[bi]); bi += 1
+            for f, n, sz in pb:
+                for j in range(n):
+                    index += struct.pack("<IIII", int(keys[f + j, 1]), int(keys[f + j, 2]), off, j << 24 | int(tlen[f + j]))
+                off += sz
+        else:
+            for i in range(a, b):
+                index += struct.pack("<IIII", int(keys[i, 1]), int(keys[i, 2]), off, int(lens[i]))
+                off += int(lens[i])
+        hdr = magic + struct.pack("<BBHIIIIiiii", zmin, zmax, flags, b - a, index_off, glyph_off, len(glyphs),
                                   int(box[0] * s), int(box[1] * s), int(box[2] * s), int(box[3] * s))
         hdr += bytes([len(cuts) if len(cuts) > 1 else 0, pi + 1 if len(cuts) > 1 else 0, 0, 0])
         hdr += struct.pack("<II", samp_off, SAMPLE)
         hdr += b"\0" * (64 - len(hdr))
         with open(part_path(path, pi), "wb") as fo:
             fo.write(hdr + ztab + index + samp + gb)
-            for i in range(a, b):
-                blob = next(it)
-                assert len(blob) == lens[i]
-                fo.write(blob)
+            if v2:
+                left = sum(sz for _, _, sz in pb)
+                while left:
+                    chunk = src.read(min(left, 1 << 22))
+                    fo.write(chunk); left -= len(chunk)
+            else:
+                for i in range(a, b):
+                    blob = next(it)
+                    assert len(blob) == lens[i]
+                    fo.write(blob)
         total += off
         log("wrote %s: %.1f Mo, %d tiles, %d glyphs" % (part_path(path, pi), off / 1e6, b - a, len(glyphs)))
+    if v2:
+        src.close()
+        os.remove(tmp)
     return len(cuts)
 
 
@@ -799,12 +927,15 @@ def gen_header(path):
         f.write("#define TM_NCLASS      48\n#endif\n")
 
 
-def configure(zmin, light, area_mul, area_simplify):
+def configure(zmin, light, area_mul, area_simplify, drop=()):
     """module settings shared by the single run and the split jobs"""
-    global AREA_MUL, AREA_SIMPLIFY, ZMIN
+    global AREA_MUL, AREA_SIMPLIFY, ZMIN, LABEL_REPEAT, LABEL_GAP
     ZMIN = zmin
     if light:
         DROP.add(ID["BUILDING"])
+        LABEL_REPEAT, LABEL_GAP = 4.0, 512.0   # street names: half of the bytes of a country map
+    for n in drop:
+        DROP.add(ID[n])
     AREA_MUL = area_mul if area_mul is not None else (4.0 if light else 1.0)
     AREA_SIMPLIFY = area_simplify if area_simplify is not None else (1.0 if light else 0.35)
 
@@ -822,9 +953,10 @@ def main():
     ap.add_argument("--zmax", type=int, default=17)
     ap.add_argument("--light", action="store_true",
                     help="smaller map for large regions: no buildings, small areas dropped, geometry up "
-                         "to z16 only (drawn scaled above, with the street names of each zoom); "
-                         "paths and tracks are kept")
-    ap.add_argument("--gzmax", type=int, default=None, help="last zoom with geometry (default zmax, 16 with --light)")
+                         "to z15 only (drawn scaled above, with the street names of each zoom), street "
+                         "names repeated less often; paths and tracks are kept (see --drop)")
+    ap.add_argument("--drop", default="", help="classes to leave out, e.g. GRASS,PATH (see classes.py)")
+    ap.add_argument("--gzmax", type=int, default=None, help="last zoom with geometry (default zmax, 15 with --light)")
     ap.add_argument("--area-mul", type=float, default=None, help="minimum area factor (default 1, 4 with --light)")
     ap.add_argument("--area-simplify", type=float, default=None,
                     help="simplification of areas, px (default 0.35, 1.0 with --light)")
@@ -840,8 +972,12 @@ def main():
     ap.add_argument("--keep-work", action="store_true", help="split mode: keep the work folder at the end")
     a = ap.parse_args()
     if a.gzmax is None:
-        a.gzmax = min(16, a.zmax) if a.light else a.zmax
-    configure(a.zmin, a.light, a.area_mul, a.area_simplify)
+        a.gzmax = min(15, a.zmax) if a.light else a.zmax
+    a.drop = sorted(set(filter(None, a.drop.upper().split(","))))
+    for n in a.drop:
+        if n not in ID:
+            ap.error("unknown class %s (see tools/mkmap/classes.py)" % n)
+    configure(a.zmin, a.light, a.area_mul, a.area_simplify, a.drop)
     if a.header:
         gen_header(a.header)
         return

@@ -8,9 +8,12 @@
  *     anti-aliased edges, full pixels written directly
  * Strokes are quads per segment + round joins/caps, dashes split on the fly.
  * Labels were placed on the PC: we only draw rotated glyphs (halo, then text).
+ * Format 2 maps keep their tiles in xz (LZMA2) blocks of up to 64 tiles: a few
+ * decompressed blocks are kept in memory (TM_KCACHE).
  */
 #include "ttmap.h"
 #include "ttmap_classes.h"
+#include "xz.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -55,6 +58,7 @@ typedef struct {
 #define TM_BLK 128
 #define TM_MAXPART 16
 #define TM_BCACHE 4
+#define TM_KCACHE 4                 /* decompressed blocks (format 2) */
 
 typedef struct {
     mfile_t f;
@@ -75,6 +79,10 @@ struct ttmap {
     uint8_t *gdata; uint32_t gbase;
     uint8_t *blob; uint32_t blob_cap;
     uint8_t *lblob; uint32_t lblob_cap;    /* label-only tile */
+    int ver;                        /* 1, or 2: compressed blocks, compact labels */
+    struct { int part; uint32_t off, age, cap, rawlen; uint8_t *raw; } kc[TM_KCACHE];
+    uint8_t *cbuf; uint32_t ccap;   /* a compressed block as read */
+    struct xz_dec *xz;
     struct { int part; uint32_t blk, n, age; tindex_t e[TM_BLK]; } bc[TM_BCACHE];   /* index blocks */
     uint32_t age;
 };
@@ -137,8 +145,16 @@ ttmap_t *ttmap_open(const char *path)
     uint8_t h[64];
     mfile_t f = mf_open(path);
     if(MF_BAD(f)) return 0;
-    if(mf_read(f, 0, h, 64) || memcmp(h, "TTMAP\x01", 6)) { mf_close(f); return 0; }
+    if(mf_read(f, 0, h, 64) || memcmp(h, "TTMAP", 5) || h[5] < 1 || h[5] > 2) { mf_close(f); return 0; }
     ttmap_t *m = calloc(1, sizeof(*m));
+    m->ver = h[5];
+    for(int i = 0; i < TM_KCACHE; i++) m->kc[i].part = -1;
+    if(m->ver >= 2) {
+        static int crc_ok;
+        if(!crc_ok) { xz_crc32_init(); crc_ok = 1; }
+        m->xz = xz_dec_init(XZ_SINGLE, 0);
+        if(!m->xz) { free(m); mf_close(f); return 0; }
+    }
     m->zmin = h[8]; m->zmax = h[9]; m->sea_bg = h[10] & 1;
     m->gzmax = h[11] && h[11] < m->zmax ? h[11] : m->zmax;
     uint32_t glyph_off = rd32(h + 20);
@@ -162,7 +178,7 @@ ttmap_t *ttmap_open(const char *path)
         uint8_t h2[64];
         mfile_t f2 = mf_open(pp);
         if(MF_BAD(f2)) break;
-        if(mf_read(f2, 0, h2, 64) || memcmp(h2, "TTMAP\x01", 6) || open_part(m, &m->part[i], f2, h2)) {
+        if(mf_read(f2, 0, h2, 64) || memcmp(h2, "TTMAP", 5) || h2[5] != m->ver || open_part(m, &m->part[i], f2, h2)) {
             m->part[i].f = f2; m->nparts = i + 1; ttmap_close(m); return 0;
         }
         m->nparts = i + 1;
@@ -191,6 +207,9 @@ void ttmap_close(ttmap_t *m)
         free(m->part[i].ztab); free(m->part[i].samp);
     }
     free(m->glyphs); free(m->gdata); free(m->blob); free(m->lblob);
+    for(int i = 0; i < TM_KCACHE; i++) free(m->kc[i].raw);
+    free(m->cbuf);
+    if(m->xz) xz_dec_end(m->xz);
     free(m);
 }
 
@@ -252,6 +271,48 @@ static int find_tile(ttmap_t *m, int z, uint32_t x, uint32_t y, tindex_t *out, i
         return 0;
     }
     return 0;
+}
+
+/* the bytes of a tile and their number; slot (format 1): 0 geometry tile, 1 label-only tile */
+static const uint8_t *tile_bytes(ttmap_t *m, const tindex_t *t, int part, int slot, uint32_t *len)
+{
+    if(m->ver < 2) {
+        uint8_t **b = slot ? &m->lblob : &m->blob;
+        uint32_t *cap = slot ? &m->lblob_cap : &m->blob_cap;
+        if(t->len > *cap) { free(*b); *cap = t->len + 4096; *b = malloc(*cap); if(!*b) *cap = 0; }
+        if(!*b || mf_read(m->part[part].f, t->off, *b, t->len)) return 0;
+        *len = t->len;
+        return *b;
+    }
+    int c = -1, old = 0;
+    for(int i = 0; i < TM_KCACHE; i++) {
+        if(m->kc[i].part == part && m->kc[i].off == t->off) { c = i; break; }
+        if(m->kc[i].age < m->kc[old].age) old = i;
+    }
+    if(c < 0) {                     /* read and decompress the block */
+        uint8_t hd[8];
+        c = old;
+        m->kc[c].part = -1;
+        if(mf_read(m->part[part].f, t->off, hd, 8)) return 0;
+        uint32_t clen = rd32(hd), rawlen = rd32(hd + 4);
+        if(clen > (64u << 20) || rawlen > (64u << 20)) return 0;
+        if(clen > m->ccap) { free(m->cbuf); m->ccap = clen + 4096; m->cbuf = malloc(m->ccap); if(!m->cbuf) { m->ccap = 0; return 0; } }
+        if(rawlen > m->kc[c].cap) {
+            free(m->kc[c].raw); m->kc[c].cap = rawlen + 4096; m->kc[c].raw = malloc(m->kc[c].cap);
+            if(!m->kc[c].raw) { m->kc[c].cap = 0; return 0; }
+        }
+        if(mf_read(m->part[part].f, t->off + 8, m->cbuf, clen)) return 0;
+        struct xz_buf xb = { m->cbuf, 0, clen, m->kc[c].raw, 0, rawlen };
+        if(xz_dec_run(m->xz, &xb) != XZ_STREAM_END || xb.out_pos != rawlen) return 0;
+        m->kc[c].part = part; m->kc[c].off = t->off; m->kc[c].rawlen = rawlen;
+    }
+    m->kc[c].age = ++m->age;
+    uint32_t k = t->len >> 24, n = t->len & 0xFFFFFF;
+    if(4 * k + 4 > m->kc[c].rawlen) return 0;
+    uint32_t o = rd32(m->kc[c].raw + 4 * k);
+    if(o > m->kc[c].rawlen || n > m->kc[c].rawlen - o) return 0;
+    *len = n;
+    return m->kc[c].raw + o;
 }
 
 /* ----------------------------------------------------------------- style */
@@ -710,9 +771,9 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
         }
     }
     if(!t) return 0;
-    if(t->len > m->blob_cap) { free(m->blob); m->blob_cap = t->len + 4096; m->blob = malloc(m->blob_cap); }
-    if(!m->blob || mf_read(m->part[tp].f, t->off, m->blob, t->len)) return -1;
-    const uint8_t *b = m->blob;
+    uint32_t tlen;
+    const uint8_t *b = tile_bytes(m, t, tp, 0, &tlen);
+    if(!b) return -1;
     int nlayers = b[0] | b[1] << 8, nruns = b[2] | b[3] << 8;
     const uint8_t *lp = b + 4;
     const uint8_t *layer_at[64]; int layer_cls[64], nl = 0;
@@ -732,9 +793,9 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
         const tindex_t *lt = find_tile(m, lz, (uint32_t)tx >> ldz, (uint32_t)ty >> ldz, &ltt, &lp) ? &ltt : 0;
         nruns = 0;
         if(lt) {
-            if(lt->len > m->lblob_cap) { free(m->lblob); m->lblob_cap = lt->len + 1024; m->lblob = malloc(m->lblob_cap); }
-            if(m->lblob && !mf_read(m->part[lp].f, lt->off, m->lblob, lt->len)) {
-                const uint8_t *q = m->lblob;
+            uint32_t llen;
+            const uint8_t *q = tile_bytes(m, lt, lp, 1, &llen);
+            if(q) {
                 int nl2 = q[0] | q[1] << 8;
                 nruns = q[2] | q[3] << 8;
                 q += 4;
@@ -793,28 +854,44 @@ int ttmap_render(ttmap_t *m, int z, int tx, int ty, uint16_t *dst, int stride, i
         }
     }
     /* 4. labels: halo, then text (runs were placed on the PC) */
+    static uint16_t rg[256]; static int32_t rx[256], ry[256]; static uint8_t ra[256];
     for(int pass = 0; pass < 2; pass++) {
         const uint8_t *q = labels;
         for(int r = 0; r < nruns; r++) {
             uint16_t color = q[0] | q[1] << 8, halo = q[2] | q[3] << 8;
             int ng = q[5];
             q += 6;
+            if(m->ver < 2) {
+                for(int g = 0; g < ng; g++, q += 7) {
+                    rg[g] = q[0] | q[1] << 8;
+                    rx[g] = (int16_t)(q[2] | q[3] << 8); ry[g] = (int16_t)(q[4] | q[5] << 8);
+                    ra[g] = q[6];
+                }
+            } else {                /* deltas from the previous glyph */
+                int32_t x = 0, y = 0; uint8_t a = 0;
+                vp = q;
+                for(int g = 0; g < ng; g++) {
+                    rg[g] = (uint16_t)varint();
+                    x += unzz(varint()); y += unzz(varint());
+                    a += *vp++;
+                    rx[g] = x; ry[g] = y; ra[g] = a;
+                }
+                q = vp;
+            }
             /* above zmax the label moves with the map but keeps its own size */
             int32_t mx = 0, my = 0;
             if(lshift && ng) {
-                for(int g = 0; g < ng; g++) { mx += (int16_t)(q[7 * g + 2] | q[7 * g + 3] << 8); my += (int16_t)(q[7 * g + 4] | q[7 * g + 5] << 8); }
+                for(int g = 0; g < ng; g++) { mx += rx[g]; my += ry[g]; }
                 mx /= ng; my /= ng;
             }
-            for(int g = 0; g < ng; g++, q += 7) {
-                int gid = q[0] | q[1] << 8;
-                int32_t x = (int16_t)(q[2] | q[3] << 8), y = (int16_t)(q[4] | q[5] << 8);
-                x = (mx << lshift) + (x - mx) - lox; y = (my << lshift) + (y - my) - loy;
+            for(int g = 0; g < ng; g++) {
+                int32_t x = (mx << lshift) + (rx[g] - mx) - lox, y = (my << lshift) + (ry[g] - my) - loy;
                 if(x < -40 * 16 || y < -40 * 16 || x > (TM_TILE + 40) * 16 || y > (TM_TILE + 40) * 16) continue;
-                draw_glyph(m, gid, x, y, q[6], pass ? color : halo, !pass);
+                draw_glyph(m, rg[g], x, y, ra[g], pass ? color : halo, !pass);
                 if(st && pass) st->glyphs++;
             }
         }
     }
-    if(st) { st->bytes = t->len; st->edges = stat_edges; }
+    if(st) { st->bytes = tlen; st->edges = stat_edges; }
     return 0;
 }

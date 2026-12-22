@@ -15,6 +15,7 @@ ultérieure : voir [LICENSE](LICENSE). Les composants ci-dessous gardent leur pr
 | Bibliothèque C GNU (toolchain TomTom) | glibc 2.3.2, toolchain `toolchain_redhat_gcc-3.3.4_glibc-2.3.2-20060131a` copiée par [navit-gps/dependencies](https://github.com/navit-gps/dependencies) | LGPL-2.1 ou ultérieure | `/lib` (bibliothèques partagées de BusyBox) |
 | LVGL | 9.2, [lvgl/lvgl](https://github.com/lvgl/lvgl) `933b235` (contient lodepng, licence zlib) | MIT | liée dans `tt-mesh-ui` |
 | libxmp | [libxmp/libxmp](https://github.com/libxmp/libxmp) `5c63c2f` | MIT | liée dans `tt-mesh-ui` |
+| XZ Embedded | [tukaani-project/xz-embedded](https://github.com/tukaani-project/xz-embedded) `52f2742` | 0BSD | liée dans `tt-mesh-ui` (décompression des cartes) et `maprender` |
 | newlib, libgcc (arm-none-eabi) | paquets Debian / Ubuntu `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi` | licences de type BSD ; GPL-3.0 avec l'exception GCC Runtime Library | liées dans `tt-mesh-ui` |
 | Montserrat | fournie avec LVGL | OFL-1.1 | `app/fonts/tt_font_*.c` |
 | DejaVu Sans | fournie avec LVGL | licence Bitstream Vera (+ modifications dans le domaine public) | `app/fonts/tt_font_*.c` |

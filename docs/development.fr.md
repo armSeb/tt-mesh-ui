@@ -111,8 +111,13 @@ Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (ima
   projection Mercator, simplification par zoom, tuiles de 256 px découpées en quadtree, coordonnées
   int16 au 1/16 de pixel en delta + varint, étiquettes placées et dédoublonnées sur PC (les noms de rue
   suivent la route), atlas de glyphes avec halo dans le fichier.
-- `--light` (pays entiers) : géométrie jusqu'au z16, z17 = étiquettes seules sur la géométrie z16
-  agrandie, sans bâtiments, petites surfaces supprimées, contours simplifiés.
+- `--light` (pays entiers) : géométrie jusqu'au z15, z16-17 = étiquettes seules sur la géométrie z15
+  agrandie, sans bâtiments, petites surfaces supprimées, contours simplifiés, noms de rue répétés tous
+  les max(4 × largeur, 512 px) au lieu de max(2,5 × largeur, 260 px). `--drop GRASS,PATH` retire des
+  classes. France `--light` avec les réglages de la 1.1.0 : 3,7 Go, dont 42 % d'étiquettes (les z16-17
+  ne sont presque que des étiquettes) et 23 % de forêts, prés et champs.
+- `tools/mkmap/repack.py ancienne.ttm nouvelle.ttm [--drop ...]` : réécrit une carte au format 1 au
+  format 2 en quelques minutes (sans nouvelle conversion) ; l'image est la même au bit près.
 - Mode découpé (`tools/mkmap/split.py`, au-delà de 300 Mo de `.pbf` ou `--split yes`) :
   `osmium tags-filter`, une lecture qui range chaque objet entier et projeté dans des seaux (tuiles
   z11, un fichier par premier zoom de sa classe), puis des cellules = tuiles de la grille, en
@@ -126,7 +131,7 @@ Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (ima
   côte le plus proche l'a à sa droite (terre près d'une côte coupée par le bord de l'extrait). Les
   tuiles de pleine mer ne sont écrites qu'au zmin et tous les 6 zooms ; le moteur dessine une tuile
   absente depuis son ancêtre le plus proche (jusqu'à 6 zooms, sans étiquettes).
-- Format TTMAP v1 : en-tête de 64 octets (magic `TTMAP\1`, zmin, zmax, drapeaux : bit 0 = mer hors de
+- Format TTMAP 1 : en-tête de 64 octets (magic `TTMAP\1`, zmin, zmax, drapeaux : bit 0 = mer hors de
   la boîte, octet haut = zoom max de la géométrie ; +44 nombre de parties, +45 cette partie, +48
   position des échantillons de l'index, +52 leur pas, 128), table des zooms, index trié (y, x) de 16
   octets par tuile, échantillons (z, y, x d'une entrée sur 128), table des glyphes, bitmaps, puis les
@@ -134,6 +139,16 @@ Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (ima
   glyphes). Le moteur garde les échantillons et lit un bloc de 2 Ko de l'index par recherche (4 blocs
   en cache). Au-delà de 2 Gio, `france.2.ttm`... portent les tuiles suivantes (positions sous 2^31
   pour le `lseek` signé de l'appareil).
+- Format 2 (magic `TTMAP\2`, écrit par mkmap depuis la 1.3.0 ; `MKMAP_FORMAT=1` pour un firmware plus
+  ancien) : même organisation, mais les tuiles vont par blocs d'au plus 64 tuiles consécutives et
+  64 Ko, chacun stocké ainsi : taille compressée (u32), taille brute (u32), puis un flux xz (LZMA2,
+  dictionnaire de 64 Ko, sans somme de contrôle) ; le bloc brut commence par la position de chaque
+  tuile (u32). Une entrée d'index donne la position du bloc et, dans son champ longueur, la place de
+  la tuile dans le bloc (octet haut) et sa longueur (24 bits bas). Étiquettes compactes : numéro de
+  glyphe, x et y en écart avec le glyphe précédent (varints zigzag), angle en écart sur un octet.
+  Décodé par xz-embedded (mode appel unique) ; 4 blocs décompressés en cache. Mayotte : −31 % (carte
+  complète), −35 % (`--light`) ; un gzip du fichier entier donne environ −20 % et ne se lit pas tuile
+  par tuile.
 - `app/map/ttmap.c` : rasteriseur à balayage non nul, 4 sous-lignes, couverture horizontale exacte,
   union par classe ; traits = quadrilatères + disques, pointillés ; glyphes tournés en bilinéaire.
   Le rendu ARM est identique au bit près au rendu PC (`make maprender`).

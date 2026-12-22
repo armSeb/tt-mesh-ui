@@ -86,7 +86,7 @@ def cid(c):
 
 
 def params_of(P):
-    M.configure(P["zmin"], P["light"], P["area_mul"], P["area_simplify"])
+    M.configure(P["zmin"], P["light"], P["area_mul"], P["area_simplify"], P.get("drop", ()))
 
 
 # ---------------------------------------------------------------------- scan
@@ -414,7 +414,7 @@ def run(a):
         with open("/proc/meminfo") as f:
             mem = int(f.readline().split()[1]) / 1e6 * 0.8
     P = {"zmin": a.zmin, "zmax": a.zmax, "gzmax": a.gzmax, "light": a.light, "area_mul": a.area_mul,
-         "area_simplify": a.area_simplify, "lvgl": os.path.abspath(a.lvgl), "work": work,
+         "area_simplify": a.area_simplify, "drop": a.drop, "lvgl": os.path.abspath(a.lvgl), "work": work,
          "pbf": os.path.abspath(a.pbf)}
     pp = os.path.join(work, "params.json")
     if os.path.exists(pp):

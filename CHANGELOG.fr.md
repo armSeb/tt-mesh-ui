@@ -2,6 +2,16 @@
 
 # Historique des versions
 
+## 1.3.0 — cartes compressées
+
+- **Cartes environ un tiers plus petites** (format 2) : tuiles compressées par blocs (xz) et noms de
+  rues stockés en compact, avec la même image. Le firmware lit toujours les anciennes cartes ; les
+  cartes au format 2 demandent ce firmware (`MKMAP_FORMAT=1` fait des cartes pour un plus ancien).
+- `tools/mkmap/repack.py` : convertit une carte existante au format 2 en quelques minutes, sans
+  relire l'extrait OpenStreetMap ; `--drop GRASS,PATH` retire des classes (aussi pour mkmap).
+- Cartes `--light` : géométrie jusqu'au z15 (dessinée agrandie aux z16-17, avec leurs noms de rues)
+  et noms de rues répétés moins souvent.
+
 ## 1.2.0 — majuscules automatiques, veille profonde, télémétrie radio
 
 - Clavier des messages : majuscule automatique en début de message, après le `@[nom]` d'une réponse
