@@ -26,6 +26,7 @@ app/                interface (binaire statique arm-none-eabi, newlib, appels sy
   map_proc.c        processus de rendu des tuiles (cache partagé de 32 tuiles)
   map/ttmap.c       moteur de rendu vectoriel (entiers, anticrénelé), le même que sur PC
   demo/             démo « MAILLAGE » : gfx.c (rendu 8 bits), scenes.c, synth.c + song.h, demo.c
+  etr/              portage d'Extreme Tux Racer : etr.c (jeu, scène), phys.c, course.c, r3d.c (rendu), snd.c, pack.c, etr_data.c
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            polices générées (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           patch du firmware compagnon (UART matériel)
@@ -97,6 +98,13 @@ Démo : `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (ima
 `tt-mesh-ui --demo-bench [320 240 60]` (ms par image et par scène, sur l'appareil),
 `make -C tools/demo` puis `DEMO_LANG=en tools/demo/preview video 320 240 25 > f.rgb` et
 `tools/demo/preview wav > m.raw` (vidéo et musique sur PC, à assembler avec ffmpeg).
+
+Tux Racer : `qemu-arm build/app/tt-mesh-ui --lang fr --etr-shot fb.raw 9000` (la course après 9 s, conduite
+par un pilote automatique ; 0 = écran de départ, -1 = pause, -2 = résultats), `tt-mesh-ui --etr-bench [480 272]`
+(ms par étape sur une course entière, sur l'appareil) ; les deux acceptent un numéro de piste (0-4) à la fin, et -3
+comme temps = le menu. `make tuxracer ETR=chemin/etr-0.8.4` convertit les sources d'origine en `etr_data.c` et
+`out/tuxracer.dat` (magique `ETR1`, nombre d'entrées, puis nom sur 12 octets, position et taille de chacune ; sons en
+IMA ADPCM mono 22050 Hz par blocs de 1024 octets).
 
 ## Sur l'appareil
 

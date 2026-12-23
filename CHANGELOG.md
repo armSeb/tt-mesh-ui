@@ -2,6 +2,59 @@
 
 # Changelog
 
+## 1.6.4 — Tux Racer: a lighter ground
+
+- Measured on the XL with 1.6.3: 49 ms per picture, 30 of them for the ground (20 in 1.6.2).
+- Cells, triangles and pixels of the ground are now done in turns, a few dozen at a time: the code of one step
+  fits in the processor's 8 KB instruction cache.
+- Hidden faces are dropped earlier, ground more than 34 m away has no texture, and details lost in the fog are
+  simplified more.
+
+## 1.6.3 — Tux Racer: solid peaks
+
+- Path of Daggers: peaks no longer look transparent. Far from the start, a rounding error in the length of the
+  course made the ground around the camera be drawn in the wrong order.
+- Peaks no longer appear and vanish in the distance: the ground is simplified only where it does not show.
+- Walls right beside the camera are no longer cut open, and the ground is complete when the view turns back up
+  the slope.
+- Tux is no longer cut by the steep ground he slides on.
+
+## 1.6.2 — Tux Racer: a faster sky and ground
+
+- Measured on the XL with 1.6.1: 49 ms per picture, 35 of them for the sky (12) and the ground (23).
+- The sky is only drawn where the ground does not hide it, and computed on a coarser grid.
+- Pixels go to memory eight at a time; sprites draw their opaque runs without testing every pixel; ground
+  seen from below is skipped.
+
+## 1.6.1 — Tux Racer: sounds on time
+
+- The herring and tree sounds were heard about 0.7 s late: the sound driver queues 64 KB. The game now
+  keeps about 8 KB in that queue, which leaves around 0.14 s.
+- The pause screen shows the time per picture of each stage (physics, sky, ground, Tux, copy).
+
+## 1.6.0 — Tux Racer: five courses, music, faster
+
+- The five **classic courses** of the game: Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River and Path of
+  Daggers, chosen from a menu. The original goals (herring and time) give one to three stars; best times
+  and stars are kept (`etr_best=`).
+- **Music and sounds** of the original: race, victory and defeat tunes, sliding on snow, ice and rock,
+  trees, herring. A button in the menu turns them off (`etr_sound=`). Music already playing in the
+  Music app goes on instead.
+- Bunny Hill is built in. The other courses and the sounds are in **`tuxracer.dat`** (3.6 MB), to copy to
+  `tt-mesh-ui/` or to the root of the card; the music is read from there bit by bit. `make tuxracer` makes it.
+- **Faster picture**: about a third less computing time per picture in the simulator (no more divisions
+  in the renderer, pixels written two by two, ground beside the picture skipped).
+- Courses longer than 655 m or deeper than 256 m no longer overflow.
+
+## 1.5.0 — Extreme Tux Racer (trial)
+
+- **Tux Racer** tile: first trial of a port of [Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)
+  0.8.4, with its real Bunny Hill course, its textures, Tux and the original sliding physics. OpenGL is
+  replaced by a small software renderer (integers, ground simplified with the distance, same 75 m fog).
+- One finger: left or right to steer, top of the screen to load a jump, bottom to brake; Tux paddles by
+  himself at low speed. The frame rate is always shown, and time per stage goes to the log.
+- No sound yet, and only one course.
+
 ## 1.4.0 — MeshCore nodes on the map
 
 - The **Map shows the MeshCore repeaters, room servers, sensors and contacts** that advertise a

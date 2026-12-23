@@ -61,7 +61,7 @@ $(BUSYBOX): $(SRC)/.fetched config/busybox.config $(wildcard patches/busybox/*.p
 busybox: $(BUSYBOX)
 
 # --------------------------------------------------------------------- ttui
-$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h app/demo/*.c app/demo/*.h)
+$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h app/demo/*.c app/demo/*.h app/etr/*.c app/etr/*.h)
 	$(MAKE) -C app $(JOBS) LVGL=$(abspath $(SRC))/lvgl XMP=$(abspath $(SRC))/libxmp BUILD=$(abspath $(BUILD))/app
 ttui: $(TTUI)
 
@@ -96,6 +96,7 @@ DOCS     := README.md README.fr.md CHANGELOG.md CHANGELOG.fr.md LICENSE THIRD_PA
 release: $(OUT)/ttsystem
 	rm -rf $(OUT)/tt-mesh-ui-$(VERSION) && mkdir -p $(OUT)/tt-mesh-ui-$(VERSION)
 	cp $(OUT)/ttsystem $(OUT)/ttn $(DOCS) $(OUT)/tt-mesh-ui-$(VERSION)/
+	if [ -f $(OUT)/tuxracer.dat ]; then cp $(OUT)/tuxracer.dat $(OUT)/tt-mesh-ui-$(VERSION)/; fi
 	cd $(OUT) && zip -qr tt-mesh-ui-$(VERSION).zip tt-mesh-ui-$(VERSION) && sha256sum ttsystem tt-mesh-ui-$(VERSION).zip > SHA256SUMS
 
 # -------------------------------------------------------------------- maps
@@ -111,6 +112,14 @@ maprender: tools/mkmap/maprender.c app/map/ttmap.c app/map/ttmap.h $(SRC)/.fetch
 		-o $(BUILD)/tools/maprender tools/mkmap/maprender.c app/map/ttmap.c \
 		$(addprefix $(XZDIR)/linux/lib/xz/,xz_crc32.c xz_dec_stream.c xz_dec_lzma2.c) -lm
 
+# --------------------------------------------------------------- Tux Racer
+# make tuxracer ETR=path/to/etr-0.8.4  ->  out/tuxracer.dat (courses, music, sounds) and app/etr/etr_data.c
+# (pip install numpy pillow, and ffmpeg)
+tuxracer:
+	@test -n "$(ETR)" || { echo "usage: make tuxracer ETR=path/to/etr-0.8.4"; exit 1; }
+	@mkdir -p $(OUT)
+	python3 -I tools/etr/mketr.py $(ETR) app/etr/etr_data.c $(OUT)/tuxracer.dat
+
 # ------------------------------------------------------------------ install
 install: $(OUT)/ttsystem
 	@test -n "$(DEST)" && test -d "$(DEST)" || { echo "usage: make install DEST=/media/<user>/<TomTom>"; exit 1; }
@@ -125,4 +134,4 @@ clean:
 distclean: clean
 	rm -rf $(SRC)
 
-.PHONY: all fetch kernel busybox ttui install release map maprender clean distclean
+.PHONY: all fetch kernel busybox ttui install release map maprender tuxracer clean distclean

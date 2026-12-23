@@ -31,7 +31,7 @@
 #define CFG_OLD_SD    "/mnt/sdcard/opentom/ttui.cfg"
 
 /* tz 2 = Europe/Paris, see tz.c */
-settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1, 1, 0 };
+settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1, 1, 0, .etr_sound = 1 };
 static int pwm_fd = -1, bat_fd = -1, adc_fd = -1;
 static unsigned long bat_ioctl = IOR_BATTERY_STATUS_8;
 
@@ -170,7 +170,7 @@ static int lang_seen;
 
 static int parse_cfg(const char *path)
 {
-    char buf[640];
+    char buf[800];
     if(tt_read_file(path, buf, sizeof(buf)) <= 0) return -1;
     char *p = buf;
     while(*p) {
@@ -189,6 +189,15 @@ static int parse_cfg(const char *path)
         else if(!strncmp(p, "mesh_gps=", 9)) settings.mesh_gps = atoi(p + 9);
         else if(!strncmp(p, "mesh_ble_sleep=", 15)) settings.mesh_ble_sleep = atoi(p + 15);
         else if(!strncmp(p, "map_mesh=", 9)) settings.map_mesh = atoi(p + 9);
+        else if(!strncmp(p, "etr_sound=", 10)) settings.etr_sound = atoi(p + 10);
+        else if(!strncmp(p, "etr_best=", 9)) {           /* Tux Racer, for each course: hundredths of a second, medal */
+            char *q = p + 8;
+            for(int i = 0; i < 5 && q; i++) {
+                settings.etr_best[i] = atoi(q + 1);
+                q = strchr(q + 1, ':');
+                if(q) { settings.etr_medal[i] = atoi(q + 1) & 3; q = strchr(q, ','); }
+            }
+        }
         else if(!strncmp(p, "lang=", 5)) { settings.lang = !strncmp(p + 5, "fr", 2) ? LANG_FR : LANG_EN; lang_seen = 1; }
         else if(!strncmp(p, "music_dir=", 10) && !strncmp(p + 10, "/mnt/sdcard", 11)) {
             strncpy(settings.music_dir, p + 10, sizeof(settings.music_dir) - 1);
@@ -237,13 +246,16 @@ static int write_cfg(const char *path, const char *buf, int n)
 
 void hw_settings_save(void)
 {
-    static char last[512];
-    char buf[512];
+    static char last[800];
+    char buf[800];
     int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
-                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmesh_ble_sleep=%d\nmap_mesh=%d\nlang=%s\nmusic_dir=%s\n",
+                     "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmesh_ble_sleep=%d\nmap_mesh=%d\n"
+                     "etr_sound=%d\netr_best=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d\nlang=%s\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
-                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.mesh_ble_sleep, settings.map_mesh,
+                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.mesh_ble_sleep, settings.map_mesh, settings.etr_sound,
+#define EB(i) settings.etr_best[i], settings.etr_medal[i]
+                     EB(0), EB(1), EB(2), EB(3), EB(4),
                      settings.lang == LANG_FR ? "fr" : "en", settings.music_dir);
     if(!strcmp(buf, last)) return;            /* nothing changed: spare the flash */
     int ok = write_cfg(CFG_FLASH, buf, n) == 0;
