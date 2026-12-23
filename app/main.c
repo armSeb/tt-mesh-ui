@@ -272,6 +272,14 @@ int demo_touch(void)
     return ts_last.pressure != 0;
 }
 
+int demo_touch_xy(int *x, int *y)       /* same, with the position */
+{
+    int p = demo_touch();
+    *x = ts_last.x < fb_w ? ts_last.x : (int)fb_w - 1;
+    *y = ts_last.y < fb_h ? ts_last.y : (int)fb_h - 1;
+    return p;
+}
+
 void demo_touch_done(void) { ts_last.pressure = 0; }
 
 /* no usable /dev/fb (screen unplugged, driver error): keep running headless in
@@ -417,6 +425,15 @@ int main(int argc, char **argv)
     if(argc > 1 && !strcmp(argv[1], "--demo-bench")) { /* time every scene of the demo, no sound, no screen */
         extern int demo_bench(int w, int h, int frames);
         return demo_bench(argc > 2 ? atoi(argv[2]) : 320, argc > 3 ? atoi(argv[3]) : 240, argc > 4 ? atoi(argv[4]) : 60);
+    }
+    if(argc > 3 && !strcmp(argv[1], "--etr-shot")) {   /* --etr-shot fb.raw t_ms [course]: the sledge game at a time (<= 0: its menus) */
+        if(fb_init_sim(argv[2]) < 0) return 1;
+        extern int etr_shot(int t, int course);
+        return etr_shot(atoi(argv[3]), argc > 4 ? atoi(argv[4]) : 0);
+    }
+    if(argc > 1 && !strcmp(argv[1], "--etr-bench")) {  /* --etr-bench [480 272 [course]]: ms per frame over a whole race */
+        extern int etr_bench(int w, int h, int course);
+        return etr_bench(argc > 2 ? atoi(argv[2]) : 480, argc > 3 ? atoi(argv[3]) : 272, argc > 4 ? atoi(argv[4]) : 0);
     }
     if(argc > 3 && !strcmp(argv[1], "--render"))       /* --render in.xm out.raw seconds */
         return audio_render_test(argv[2], argv[3], argc > 4 ? argv[4][0] - '0' : 5);

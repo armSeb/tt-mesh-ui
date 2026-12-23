@@ -2,12 +2,65 @@
 
 # Historique des versions
 
-## 1.4.1 — mer près de la fin d'un trait de côte
+## 1.6.5 — mer près de la fin d'un trait de côte
 
 - mkmap : un trait de côte qui s'arrête dans une tuile (coupé par la limite de l'extrait, par
   exemple la France à la frontière espagnole) ne peint plus toute la tuile en mer (Biarritz / Bayonne
   au z9) ni en terre : il est prolongé tout droit jusqu'au bord de la tuile. Il faut reconvertir la
   carte pour en profiter.
+
+## 1.6.4 — Tux Racer : un sol plus léger
+
+- Mesuré sur le XL avec la 1.6.3 : 49 ms par image, dont 30 pour le sol (20 en 1.6.2).
+- Les cellules, les triangles et les points du sol sont maintenant traités tour à tour, par quelques dizaines : le
+  code de chaque étape tient dans le cache d'instructions de 8 Ko du processeur.
+- Les faces cachées sont écartées plus tôt, le sol à plus de 34 m n'a plus de texture, et les détails noyés dans la
+  brume sont davantage simplifiés.
+
+## 1.6.3 — Tux Racer : des pics bien pleins
+
+- Path of Daggers : les pics ne paraissent plus transparents. Loin du départ, une erreur d'arrondi sur la longueur
+  de la piste faisait dessiner dans le mauvais ordre le sol autour de la caméra.
+- Les pics n'apparaissent et ne disparaissent plus au loin : le sol n'est simplifié que là où cela ne se voit pas.
+- Les murs tout près de la caméra ne sont plus ouverts, et le sol est complet quand la vue se retourne vers le haut
+  de la pente.
+- Tux n'est plus coupé par le relief raide sur lequel il glisse.
+
+## 1.6.2 — Tux Racer : ciel et sol plus rapides
+
+- Mesuré sur le XL avec la 1.6.1 : 49 ms par image, dont 35 pour le ciel (12) et le sol (23).
+- Le ciel n'est dessiné que là où le sol ne le cache pas, et calculé sur une grille plus large.
+- Les points partent en mémoire huit par huit ; les arbres et les harengs sont dessinés par morceaux opaques,
+  sans tester chaque point ; le relief vu par-dessous est ignoré.
+
+## 1.6.1 — Tux Racer : bruitages à l'heure
+
+- Les bruits des harengs et des arbres arrivaient environ 0,7 s en retard : le pilote du son met 64 Ko en
+  file d'attente. Le jeu n'y garde plus qu'environ 8 Ko, soit un retard d'environ 0,14 s.
+- L'écran de pause affiche le temps par image de chaque étape (calcul, ciel, sol, Tux, copie).
+
+## 1.6.0 — Tux Racer : cinq pistes, musique, plus fluide
+
+- Les cinq **pistes classiques** du jeu : Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River et Path of
+  Daggers, au choix dans un menu. Les objectifs d'origine (harengs et temps) donnent une à trois étoiles ;
+  les meilleurs temps et les étoiles sont gardés (`etr_best=`).
+- **Musique et bruitages** d'origine : course, victoire, défaite, glisse sur la neige, la glace et la
+  roche, arbres, harengs. Un bouton du menu les coupe (`etr_sound=`). Une musique déjà lancée dans
+  l'app Musique continue à la place.
+- Bunny Hill est intégrée. Les autres pistes et le son sont dans **`tuxracer.dat`** (3,6 Mo), à copier dans
+  `tt-mesh-ui/` ou à la racine de la carte ; la musique y est lue au fur et à mesure. `make tuxracer` le fabrique.
+- **Image plus rapide** : environ un tiers de calcul en moins par image dans le simulateur (plus de
+  divisions dans le moteur, pixels écrits deux par deux, relief hors de l'image ignoré).
+- Les pistes de plus de 655 m de long ou 256 m de dénivelé ne débordent plus.
+
+## 1.5.0 — Extreme Tux Racer (essai)
+
+- Tuile **Tux Racer** : premier essai de portage d'[Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)
+  0.8.4, avec sa vraie piste Bunny Hill, ses textures, Tux et la physique de glisse d'origine. OpenGL est
+  remplacé par un petit moteur logiciel (en entiers, relief simplifié avec la distance, même brouillard à 75 m).
+- Au doigt : à gauche ou à droite pour tourner, en haut de l'écran pour charger un saut, en bas pour freiner ;
+  Tux rame tout seul à basse vitesse. Les images/s restent affichées, et le temps par étape va dans le journal.
+- Pas encore de son, et une seule piste.
 
 ## 1.4.0 — les nœuds MeshCore sur la carte
 
