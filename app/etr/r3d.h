@@ -31,7 +31,13 @@ int  r_project(const p3_t *p, p2_t *s);  /* 0 when too close */
 /* camera space vertex: u, v in Q8 texels, l = light in Q8 (0..31) */
 typedef struct { p3_t p; p2_t s; int32_t u, v, l; int8_t side, ok; } vtx_t;        /* side, ok: draw_cell in etr.c */
 
-/* lut = 32 light levels of 16 colours; tex = 1 << bits texels wide, 0 = colour 0 only */
+/* seen from above (projected vertices); the others are behind the ridge that hides them */
+static inline int r_front(const vtx_t *a, const vtx_t *b, const vtx_t *c)
+{
+    return (int64_t)(b->s.x - a->s.x) * (c->s.y - a->s.y) < (int64_t)(c->s.x - a->s.x) * (b->s.y - a->s.y);
+}
+
+/* lut = 32 light levels of 16 colours; tex = 1 << bits texels wide (u, v are for 64), 0 = colour 0 only */
 void r_tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *tex, int bits, const uint16_t *lut);
 void r_tri_dark(const vtx_t *a, const vtx_t *b, const vtx_t *c, int strong);   /* shadows and tracks */
 

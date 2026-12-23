@@ -252,9 +252,14 @@ static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_
     while(den64 < -0x3FFFFFFF) { den64 >>= 1; pre++; }
     rec_t r = rec_of((int32_t)den64);
     r.sh += pre;
-    plane_t l = plane(&a->s, y10, y20, x10, x20, a->l, b->l, c->l, r);
+    int d1 = b->l - a->l, d2 = c->l - a->l;
+    plane_t l;
+    if(d1 < 192 && d1 > -192 && d2 < 192 && d2 > -192) { l.dx = l.dy = 0; l.v0 = (a->l * 3 + d1 + d2) * 85; }        /* one light level: mean, Q16 */
+    else l = plane(&a->s, y10, y20, x10, x20, a->l, b->l, c->l, r);
     if(tex) {
-        plane_t u = plane(&a->s, y10, y20, x10, x20, a->u, b->u, c->u, r), v = plane(&a->s, y10, y20, x10, x20, a->v, b->v, c->v, r);
+        int sm = 6 - bits;                                /* smaller texture: smaller coordinates */
+        plane_t u = plane(&a->s, y10, y20, x10, x20, a->u >> sm, b->u >> sm, c->u >> sm, r),
+                v = plane(&a->s, y10, y20, x10, x20, a->v >> sm, b->v >> sm, c->v >> sm, r);
         int up = 16 - bits;
         uint32_t dp = (((uint32_t)v.dx << up) & 0xFFFF0000) + (uint32_t)((int32_t)((uint32_t)u.dx << up) >> 16);
         SCAN(&a->s, &b->s, &c->s, 0, RH, 0, RW, {

@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 1.6.4 — Tux Racer: a lighter ground
+
+- Measured on the XL with 1.6.3: 49 ms per picture, 30 of them for the ground (20 in 1.6.2).
+- Cells, triangles and pixels of the ground are now done in turns, a few dozen at a time: the code of one step
+  fits in the processor's 8 KB instruction cache.
+- Hidden faces are dropped earlier, ground more than 34 m away has no texture, and details lost in the fog are
+  simplified more.
+
 ## 1.6.3 — Tux Racer: solid peaks
 
 - Path of Daggers: peaks no longer look transparent. Far from the start, a rounding error in the length of the

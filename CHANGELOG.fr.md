@@ -2,6 +2,14 @@
 
 # Historique des versions
 
+## 1.6.4 — Tux Racer : un sol plus léger
+
+- Mesuré sur le XL avec la 1.6.3 : 49 ms par image, dont 30 pour le sol (20 en 1.6.2).
+- Les cellules, les triangles et les points du sol sont maintenant traités tour à tour, par quelques dizaines : le
+  code de chaque étape tient dans le cache d'instructions de 8 Ko du processeur.
+- Les faces cachées sont écartées plus tôt, le sol à plus de 34 m n'a plus de texture, et les détails noyés dans la
+  brume sont davantage simplifiés.
+
 ## 1.6.3 — Tux Racer : des pics bien pleins
 
 - Path of Daggers : les pics ne paraissent plus transparents. Loin du départ, une erreur d'arrondi sur la longueur

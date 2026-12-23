@@ -35,6 +35,7 @@ extern int isqrt(uint32_t v);
 #define MAXROOT 512                                     /* NY / 4 */
 #define CUT_PIXELS 3                                    /* error of the ground on the picture */
 #define FOGS 32
+#define FLAT_FOG 14                                     /* ground without texture from this level on: 34 m */
 #define FAR 75                                          /* metres, end of the fog like the original */
 
 static int16_t *hq;                                     /* heights without the slope, Q7 metres */
@@ -140,7 +141,7 @@ static int game_init(int w, int h, int bgr)
     for(int t = 0; t < TR_KINDS; t++) {
         int s[3] = { 0, 0, 0 };
         for(int i = 0; i < 256; i++) for(int c = 0; c < 3; c++) s[c] += etr_tex_pal[(t * 16 + etr_tex[t * TEX_BYTES + 5120 + i]) * 3 + c];
-        for(int f = FOGS / 2; f < FOGS; f++)
+        for(int f = FLAT_FOG; f < FOGS; f++)
             for(int l = 0; l < 32; l++) {
                 light_rgb(l, lc);
                 int c[3];
@@ -297,7 +298,9 @@ static int fog_of(int32_t z) { int f = z * (FOGS - 1) / (FAR * 256); return f < 
  * A vertex in the middle of an edge goes on the straight line when the other side of the edge is not cut, so
  * the surface has no hole. Level 0 = 1 x 1 ... level 3 = 8 x 4. */
 static uint8_t cut_from[MAXROOT], cut_err[MAXROOT];      /* per 4 lines: levels always cut, error that cuts the others */
+static uint8_t err_at[FAR];                              /* the same error by distance in metres */
 static int cam_row, cam_col, cam_u, cam_v;               /* cell of the camera; the same in Q8 */
+static int32_t wide;                                     /* a little more than half the width, Q10 */
 static vtx_t vring[8][MAXCOL];
 static int16_t vtag[8][MAXCOL];                          /* line + 1 of what vring holds */
 static struct { int row; int32_t bx, by, bz, vv, base; } vline[8];
@@ -308,6 +311,10 @@ static int err_w[4];                                     /* cells per line */
 static int ground_errors(void)
 {
     int n[4] = { 0 };
+    for(int m = 0; m < FAR; m++) {                       /* pixels -> 1/16 m; what the fog hides matters less */
+        int e = m * 256 * CUT_PIXELS / (14 * RH) * (FAR * FAR) / ((FAR - m) * (FAR - m));
+        err_at[m] = e > 254 ? 254 : e;
+    }
     for(int l = 1; l < 4; l++) n[l] = (err_w[l] = (NX - 2 + cstep[l]) >> l) * ((NY - 1) / rstep[l] + 1);
     free(gerr[1]);
     if(!(gerr[1] = calloc(n[1] + n[2] + n[3], 1))) return -1;
@@ -351,26 +358,29 @@ static void ground_begin(void)
 {
     int32_t cell = czq >> 8;
     memset(vtag, 0, sizeof(vtag));
+    wide = RW * 1200 / RH;
     for(int i = 0; i < 8; i++) vline[i].row = -1;
     cam_row = row_at(camd); cam_u = (int)((int64_t)camx * 65536 / cxq); cam_v = (int)((int64_t)camd * 65536 / czq); cam_col = cam_u >> 8;
-    for(int i = 0; i <= (NY - 1) >> 2; i++) {
+    int far = (FAR * 256 / cell + 12) >> 2, i = (cam_row >> 2) - far, end = (cam_row >> 2) + far;
+    if(i < 0) i = 0;
+    if(end > (NY - 1) >> 2) end = (NY - 1) >> 2;
+    for(; i <= end; i++) {
         int d = cam_row < i * 4 ? i * 4 - cam_row : cam_row > i * 4 + 3 ? cam_row - i * 4 - 3 : 0;
-        int m = d * cell >> 8, e = 254;
-        if(m < FAR - 4) e = (int)((uint32_t)(d * cell) * CUT_PIXELS / (14 * RH)) * FAR / (FAR - m);     /* pixels -> 1/16 m; less matters in the fog */
+        int m = d * cell >> 8;
         cut_from[i] = m < 6 ? 1 : m < 12 ? 2 : m < 24 ? 3 : 4;
-        cut_err[i] = e > 254 ? 254 : e;
+        cut_err[i] = err_at[m < FAR ? m : FAR - 1];
     }
 }
 
 static inline vtx_t *vertex(int r, int c);
-static vtx_t *new_vertex(int r, int c)
+static __attribute__((noinline)) vtx_t *new_vertex(int r, int c)
 {
     int k = r & 7;
     vtx_t *o = &vring[k][c];
     vtag[k][c] = r + 1;
+    (void)*(volatile int32_t *)&o->p; (void)*(volatile int32_t *)&o->l;       /* writes alone do not bring it into the cache */
     o->ok = 0;
     const int32_t *m = r_cam;
-    int32_t wide = RW * 1200 / RH;                       /* a little more than half the width, Q10 */
     int h = c == NX - 1 || !(c & 7) ? 3 : !(c & 3) ? 2 : !(c & 1), v = !(r & 3) ? 3 : !(r & 1) ? 2 : 1, l = (h < v ? h : v) + 1;
     const vtx_t *a = 0, *b = 0;
     int wa = 1, wb = 1;
@@ -478,50 +488,76 @@ static void find_cover(int16_t *cover, int first, int last)
 
 static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
 
-static void draw_cell(int lev, int row, int c0)
+/* The code of the ground is bigger than the instruction cache (8 KB): cells, triangles and pixels are done in
+ * turns, a few dozen at a time, in the same order. The vertices stay in vring for a whole draw_line. */
+#define BATCH 48
+static struct { vtx_t *a, *b, *c; uint8_t kind, fog, bits; } tri_q[BATCH + 2];
+static struct { int16_t row; uint8_t col, lev; } cell_q[BATCH];
+static int ntri_q, ncell_q;
+
+static __attribute__((noinline)) void flush_tris(void)
+{
+    static const uint16_t off[7] = { 0, 0, 0, 0, 5120, 4096, 0 };
+    for(int i = 0; i < ntri_q; i++) {
+        int k = tri_q[i].kind, bits = tri_q[i].bits;
+        r_tri_lit(tri_q[i].a, tri_q[i].b, tri_q[i].c, bits ? etr_tex + k * TEX_BYTES + off[bits] : 0, bits, lut[k][tri_q[i].fog]);
+    }
+    ntri_q = 0;
+}
+
+static inline void draw_cell(int lev, int row, int c0)
 {
     int rstep_ = rstep[lev], c1 = c0 + cstep[lev] < NX - 1 ? c0 + cstep[lev] : NX - 1;
     vtx_t *a = vertex(row, c0), *b = vertex(row, c1), *c = vertex(row + rstep_, c0), *d = vertex(row + rstep_, c1);       /* c d down the slope */
     if(a->side && a->side == b->side && a->side == c->side && a->side == d->side) return;       /* beside the picture */
     if(a->p.z < R_NEAR && b->p.z < R_NEAR && c->p.z < R_NEAR && d->p.z < R_NEAR) return;
     project(a); project(b); project(c); project(d);
+    int diag = (((row >> rshift[lev]) + (c0 >> lev)) & 1) == 0, one = 1, two = 1;               /* a-d or b-c; seen from above? */
     if(a->p.z >= R_NEAR && b->p.z >= R_NEAR && c->p.z >= R_NEAR && d->p.z >= R_NEAR) {
         int x1 = RW << 4, y1 = RH << 4;
         if((a->s.x < 0 && b->s.x < 0 && c->s.x < 0 && d->s.x < 0) || (a->s.x >= x1 && b->s.x >= x1 && c->s.x >= x1 && d->s.x >= x1) ||
-           (a->s.y >= y1 && b->s.y >= y1 && c->s.y >= y1 && d->s.y >= y1)) return;
+           (a->s.y >= y1 && b->s.y >= y1 && c->s.y >= y1 && d->s.y >= y1) || (a->s.y < 0 && b->s.y < 0 && c->s.y < 0 && d->s.y < 0)) return;
+        one = diag ? r_front(a, b, d) : r_front(a, b, c);
+        two = diag ? r_front(a, d, c) : r_front(b, d, c);
+        if(!one && !two) return;
     }
     const uint8_t *s0 = etr_surf + row * NX, *s1 = s0 + rstep_ * NX;
     int ta = s0[c0] >> 5, tb = s0[c1] >> 5, tc = s1[c0] >> 5, td = s1[c1] >> 5;
     int32_t z = (a->p.z + d->p.z) >> 1;
-    int fog = fog_of(z), bits = z < 9 * 256 ? 6 : z < 20 * 256 ? 5 : 4;
-    int flat = z > (FAR * 256 / 31 * 17);
-    static const uint16_t off[7] = { 0, 0, 0, 0, 5120, 4096, 0 };
-    vtx_t t[4];
-    if(!flat && bits < 6) {                               /* smaller texture: smaller coordinates */
-        t[0] = *a; t[1] = *b; t[2] = *c; t[3] = *d;
-        for(int k = 0; k < 4; k++) { t[k].u >>= 6 - bits; t[k].v >>= 6 - bits; }
-        a = &t[0]; b = &t[1]; c = &t[2]; d = &t[3];
-    }
-#define TRI(A, B, C, T) do { int k_ = (T); r_tri_lit(A, B, C, flat ? 0 : etr_tex + k_ * TEX_BYTES + off[bits], bits, lut[k_][fog]); } while(0)
+    int fog = fog_of(z), bits = fog >= FLAT_FOG ? 0 : z < 9 * 256 ? 6 : z < 20 * 256 ? 5 : 4;
+#define TRI(A, B, C, T) do { tri_q[ntri_q].a = A; tri_q[ntri_q].b = B; tri_q[ntri_q].c = C; tri_q[ntri_q].kind = T; \
+                             tri_q[ntri_q].fog = fog; tri_q[ntri_q++].bits = bits; } while(0)
     /* the triangle on the side of the camera hides the other one */
     int u = (cam_u - c0 * 256) * rstep_, v = (cam_v - row * 256) * cstep[lev];
-    if((((row >> rshift[lev]) + (c0 >> lev)) & 1) == 0) {
-        if(u < v) { TRI(a, b, d, major(ta, tb, td)); TRI(a, d, c, major(ta, td, tc)); }
-        else      { TRI(a, d, c, major(ta, td, tc)); TRI(a, b, d, major(ta, tb, td)); }
+    if(diag) {
+        if(u < v) { if(one) TRI(a, b, d, major(ta, tb, td)); if(two) TRI(a, d, c, major(ta, td, tc)); }
+        else      { if(two) TRI(a, d, c, major(ta, td, tc)); if(one) TRI(a, b, d, major(ta, tb, td)); }
     } else {
-        if(u + v > 256 * rstep_ * cstep[lev]) { TRI(a, b, c, major(ta, tb, tc)); TRI(b, d, c, major(tb, td, tc)); }
-        else { TRI(b, d, c, major(tb, td, tc)); TRI(a, b, c, major(ta, tb, tc)); }
+        if(u + v > 256 * rstep_ * cstep[lev]) { if(one) TRI(a, b, c, major(ta, tb, tc)); if(two) TRI(b, d, c, major(tb, td, tc)); }
+        else { if(two) TRI(b, d, c, major(tb, td, tc)); if(one) TRI(a, b, c, major(ta, tb, tc)); }
     }
+}
+
+static __attribute__((noinline)) void flush_cells(void)
+{
+    for(int i = 0; i < ncell_q; i++) {
+        draw_cell(cell_q[i].lev, cell_q[i].row, cell_q[i].col);
+        if(ntri_q >= BATCH) flush_tris();
+    }
+    ncell_q = 0;
 }
 
 /* a cell and its parts, the farthest first */
 static void draw_ground(int l, int r, int c)
 {
-    if(!l || !is_cut(l, r, c)) { draw_cell(l, r, c); return; }
+    if(!l || !is_cut(l, r, c)) {
+        cell_q[ncell_q].row = r; cell_q[ncell_q].col = c; cell_q[ncell_q].lev = l;
+        if(++ncell_q == BATCH) flush_cells();
+        return;
+    }
     int hr = rstep[l] >> 1, hc = cstep[l] >> 1, c1 = c + 2 * hc < NX - 1 ? c + 2 * hc : NX - 1;
     if(l > 1) {                                          /* surely beside the picture or behind? 4 m more for what the corners do not tell */
         const vtx_t *v[4] = { vertex(r, c), vertex(r, c1), vertex(r + rstep[l], c), vertex(r + rstep[l], c1) };
-        int32_t wide = RW * 1200 / RH;
         int in = 0, sd = 0;
         for(int i = 0; i < 4 && !in; i++) {
             int32_t z = v[i]->p.z + 1024, lim = (z * wide) >> 11;
@@ -545,6 +581,8 @@ static void draw_line(int l, int r)
     k = k < 0 ? 0 : k > n ? n : k;
     for(int i = 0; i < k; i++) draw_ground(l, r, i << l);
     for(int i = n - 1; i >= k; i--) draw_ground(l, r, i << l);
+    flush_cells();
+    flush_tris();
 }
 
 static inline int32_t item_d(const etr_item_t *it) { return (int32_t)((uint32_t)it->d * 41943u >> 14); }      /* cm -> Q8 m */
@@ -692,7 +730,8 @@ static void draw_tux(void)
             int32_t x = ((m[0] * p[0] + m[1] * p[1] + m[2] * p[2]) >> 14) + m[3], y = ((m[4] * p[0] + m[5] * p[1] + m[6] * p[2]) >> 14) + m[7],
                     z = ((m[8] * p[0] + m[9] * p[1] + m[10] * p[2]) >> 14) + m[11];
             if(z < 1024) { behind = 1; z = 1024; }
-            int32_t k = (focal << 14) / z;
+            int sh;
+            int32_t k = (int32_t)(((uint64_t)r_recip(z, &sh) * (uint32_t)focal) >> (48 - sh));        /* (focal << 14) / z */
             tv[v].x = (RW << 3) + (int32_t)(((int64_t)x * k) >> 14);
             tv[v].y = (RH << 3) - (int32_t)(((int64_t)y * k) >> 14);
             z = (z - z0) >> 2;                           /* 1/1024 m, 0..4095 */
