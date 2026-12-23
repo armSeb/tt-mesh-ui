@@ -39,7 +39,8 @@ static int16_t *hq;                                     /* heights without the s
 static int32_t row_drop;                                /* the slope: metres per line, Q16 */
 static uint16_t (*lut)[FOGS][512];                      /* terrain, fog, light << 4 | colour */
 static uint16_t (*spal)[FOGS][64];                      /* sprites */
-static uint8_t (*sext)[2 * (64 + 32 + 16)];             /* opaque columns of the sprites' lines */
+static uint16_t (*srow)[64 + 32 + 16];                   /* opaque runs of the sprites' lines (r_sprite) */
+static uint8_t *srun;
 static uint16_t skypal[128], matlut[4][32];
 static uint16_t c_white, c_black, c_yellow, c_dim, c_blue;
 static int32_t cxq, czq;                                /* cell size, Q16 metres */
@@ -114,8 +115,8 @@ static void light_rgb(int l, int *c)
 static int game_init(int w, int h, int bgr)
 {
     lut = malloc(sizeof(*lut) * TR_KINDS); spal = malloc(sizeof(*spal) * IT_KINDS);
-    sext = malloc(sizeof(*sext) * IT_KINDS);
-    if(!lut || !spal || !sext || r_init(w, h, bgr) < 0 || build_tux() < 0) return -1;
+    srow = malloc(sizeof(*srow) * IT_KINDS); srun = malloc(65536);
+    if(!lut || !spal || !srow || !srun || r_init(w, h, bgr) < 0 || build_tux() < 0) return -1;
 
     int lc[3];
     for(int l = 0; l < 32; l++) {
@@ -145,6 +146,7 @@ static int game_init(int w, int h, int bgr)
                 lut[t][f][l * 16] = r_rgb(c[0], c[1], c[2]);
             }
     }
+    int nrun = 0;
     for(int s = 0; s < IT_KINDS; s++) {
         for(int c = 0; c < 64; c++) {
             const uint8_t *p = etr_spr_pal + (s * 64 + c) * 3;
@@ -152,15 +154,21 @@ static int game_init(int w, int h, int bgr)
                 spal[s][f][c] = r_rgb(p[0] + (255 - p[0]) * f / (FOGS - 1), p[1] + (255 - p[1]) * f / (FOGS - 1), p[2] + (255 - p[2]) * f / (FOGS - 1));
         }
         const uint8_t *px = etr_spr + s * TEX_BYTES;
-        uint8_t *e = sext[s];
+        uint16_t *row = srow[s];
         for(int size = 64; size >= 16; size >>= 1)
-            for(int y = 0; y < size; y++, px += size, e += 2) {
-                int a = 0, b = size;
-                while(a < size && !px[a]) a++;
-                while(b > a && !px[b - 1]) b--;
-                e[0] = a; e[1] = b;
+            for(int y = 0; y < size; y++, px += size) {
+                *row++ = (uint16_t)nrun;
+                for(int x = 0; x < size;) {
+                    while(x < size && !px[x]) x++;
+                    if(x == size) break;
+                    srun[nrun++] = x;
+                    while(x < size && px[x]) x++;
+                    srun[nrun++] = x;
+                }
+                srun[nrun++] = 255;
             }
     }
+    { uint8_t *p = realloc(srun, nrun); if(p) srun = p; }          /* 65536 is more than the worst case */
     for(int c = 0; c < 128; c++) skypal[c] = r_rgb(etr_sky_pal[c * 3], etr_sky_pal[c * 3 + 1], etr_sky_pal[c * 3 + 2]);
     c_white = r_rgb(255, 255, 255); c_black = r_rgb(0, 0, 0); c_yellow = r_rgb(255, 214, 60); c_dim = r_rgb(190, 205, 225); c_blue = r_rgb(43, 122, 200);
     return 0;
@@ -181,8 +189,8 @@ static int load_course(int i)
 static void game_free(void)
 {
     course_free();
-    free(hq); free(lut); free(spal); free(sext); free(pv); r_free();
-    hq = 0; lut = 0; spal = 0; sext = 0; pv = 0;
+    free(hq); free(lut); free(spal); free(srow); free(srun); free(pv); r_free();
+    hq = 0; lut = 0; spal = 0; srow = 0; srun = 0; pv = 0;
 }
 
 /* ------------------------------------------------------------ camera */
@@ -223,40 +231,51 @@ static void cam_update(float dt)
 
 /* --------------------------------------------------------------- sky */
 
-static void draw_sky(void)
+/* Only where the ground will not hide it: cover[] = first line of the ground in every 16 columns.
+ * Blocks of 32 x 16 pixels, exact at their corners. */
+static void draw_sky(const int16_t *cover)
 {
-    int focal = RH * 866 / 1000, cp = r_cos(cam.pitch), sp = r_sin(cam.pitch);
-    static int32_t gu[2][MAXCOL], gv[2][MAXCOL];
-    int nc = RW / 16 + 1;
-    for(int y = 0; y <= RH; y += 8) {
-        int32_t *u = gu[(y >> 3) & 1], *v = gv[(y >> 3) & 1], *pu = gu[!((y >> 3) & 1)], *pvv = gv[!((y >> 3) & 1)];
+    int focal = RH * 866 / 1000, cp = r_cos(cam.pitch), sp = r_sin(cam.pitch), nc = RW / 32 + 1;
+    static int32_t gu[2][MAXCOL / 4], gv[2][MAXCOL / 4];
+    int low = 0;
+    for(int i = 0; i < RW / 16; i++) if(cover[i] > low) low = cover[i];
+    for(int y = 0; y < low + 16; y += 16) {
+        int32_t *u = gu[(y >> 4) & 1], *v = gv[(y >> 4) & 1], *pu = gu[!((y >> 4) & 1)], *pvv = gv[!((y >> 4) & 1)];
         int cy = RH / 2 - y, fh = (focal * cp + cy * sp) >> 10, up = (cy * cp - focal * sp) >> 10;     /* Q4 */
-        int vmin = 1 << 30;
         for(int c = 0; c < nc; c++) {
-            int cx = (c * 16 - RW / 2) * 16, az = iatan2(cx, fh);
+            int cx = (c * 32 - RW / 2) * 16, az = iatan2(cx, fh), s;
             if(az > 2048) az -= 4096;
             u[c] = (384 << 16) + (cam.yaw + az) * 22119;                       /* 768 columns for 200 degrees */
-            v[c] = (80 << 16) - (int32_t)(((int64_t)up * (160 << 16)) / isqrt(cx * cx + fh * fh));
-            if(v[c] < vmin) vmin = v[c];
+            uint32_t q = r_recip(isqrt(cx * cx + fh * fh), &s) >> 1;
+            v[c] = (80 << 16) - (int32_t)(((int64_t)(up * 160) * (int32_t)q) >> (45 - s));
         }
         if(!y) continue;
-        int white = 1;
-        for(int c = 0; c < nc; c++) if(pvv[c] < 160 << 16) white = 0;
-        for(int j = 0; j < 8; j++) {
-            uint16_t *d = rcv + (y - 8 + j) * RW;
-            if(white) { r_hline(y - 8 + j, 0, RW, c_white); continue; }
-            for(int c = 0; c < nc - 1; c++) {
-                int32_t u0 = pu[c] + ((u[c] - pu[c]) >> 3) * j, u1 = pu[c + 1] + ((u[c + 1] - pu[c + 1]) >> 3) * j;
-                int32_t v0 = pvv[c] + ((v[c] - pvv[c]) >> 3) * j, v1 = pvv[c + 1] + ((v[c + 1] - pvv[c + 1]) >> 3) * j;
-                int32_t du = (u1 - u0) >> 4, sv = (v0 + v1) >> 17;
+        for(int c = 0; c < nc - 1; c++) {
+            int end = cover[2 * c] > cover[2 * c + 1] ? cover[2 * c] : cover[2 * c + 1];
+            int n = end < y ? end - (y - 16) : 16;
+            if(n > RH - (y - 16)) n = RH - (y - 16);
+            if(n <= 0) continue;
+            uint16_t *line = rcv + (y - 16) * RW + c * 32;
+            if(pvv[c] >= SKY_H << 16 && pvv[c + 1] >= SKY_H << 16 && v[c] >= SKY_H << 16 && v[c + 1] >= SKY_H << 16) {
+                uint32_t w = c_white | (uint32_t)c_white << 16;
+                for(; n > 0; n--, line += RW) r_put8(r_put8(r_put8(r_put8(line, w, w, w, w), w, w, w, w), w, w, w, w), w, w, w, w);
+                continue;
+            }
+            int32_t u0 = pu[c], u1 = pu[c + 1], v2 = pvv[c] + pvv[c + 1];
+            int32_t du0 = (u[c] - u0) >> 4, du1 = (u[c + 1] - u1) >> 4, dv = (v[c] + v[c + 1] - v2) >> 4;
+            for(; n > 0; n--, line += RW, u0 += du0, u1 += du1, v2 += dv) {
+                int32_t t = u0, du = (u1 - u0) >> 5, sv = v2 >> 17;
                 const uint8_t *s = etr_sky + (sv < 0 ? 0 : sv > SKY_H - 1 ? SKY_H - 1 : sv) * SKY_W;
+                uint16_t *d = line;
                 if(u0 < 0 || u1 < 0 || u0 >= SKY_W << 16 || u1 >= SKY_W << 16) {
-                    for(int i = 0; i < 16; i++, u0 += du) { int k = u0 >> 16; *d++ = skypal[s[k < 0 ? 0 : k > SKY_W - 1 ? SKY_W - 1 : k]]; }
-                } else for(int i = 0; i < 8; i++, d += 2) {
-                    uint32_t a = skypal[s[u0 >> 16]];
-                    u0 += du;
-                    *(uint32_t *)d = a | (uint32_t)skypal[s[u0 >> 16]] << 16;
-                    u0 += du;
+                    for(int i = 0; i < 32; i++, t += du) { int k = t >> 16; *d++ = skypal[s[k < 0 ? 0 : k > SKY_W - 1 ? SKY_W - 1 : k]]; }
+                    continue;
+                }
+                for(int i = 0; i < 4; i++) {
+                    uint32_t w[4];
+#define SKY2(k) w[k] = skypal[s[t >> 16]]; t += du; w[k] |= (uint32_t)skypal[s[t >> 16]] << 16; t += du
+                    SKY2(0); SKY2(1); SKY2(2); SKY2(3);
+                    d = r_put8(d, w[0], w[1], w[2], w[3]);
                 }
             }
         }
@@ -292,9 +311,61 @@ static int load_row(vtx_t *o, int row, int step)
     }
 }
 
-static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
-
 static inline void project(vtx_t *v) { if(!v->ok) { v->ok = 1; r_project(&v->p, &v->s); } }
+
+/* Where the ground surely hides the sky. Below a line of the course, down to the bottom of the picture,
+ * there is ground everywhere as long as the sides of the course stay outside: the surface has no hole.
+ * lo, hi, cstep, rstep: the levels of draw_world. */
+static void find_cover(int16_t *cover, const int *lo, const int *hi, const uint8_t *cstep, const uint8_t *rstep)
+{
+    int nb = RW / 16;
+    int32_t left = -1 << 30, right = 1 << 30;
+    for(int i = 0; i < nb; i++) cover[i] = RH;
+    for(int lev = 0; lev < 4; lev++) {
+        if(hi[lev] <= lo[lev]) continue;
+        for(int r = lo[lev]; r <= hi[lev]; r += rstep[lev]) {
+            int whole = lev || r == lo[0], n;            /* the nearest lines hide little: only their ends */
+            vtx_t *v = vrow[0];
+            n = load_row(v, r, whole ? cstep[lev] : NX - 1);
+            vtx_t *a = &v[0], *b = &v[n - 1];
+            project(a); project(b);
+            int32_t l = a->side == -1 ? -1 << 30 : a->p.z >= R_NEAR ? a->s.x : 1 << 30;
+            int32_t e = b->side == 1 ? 1 << 30 : b->p.z >= R_NEAR ? b->s.x : -1 << 30;
+            if(l > left) left = l;
+            if(e < right) right = e;
+            if(right - left < 256) return;
+            if(!whole) continue;
+            for(int i = 0; i < n; i++) project(&v[i]);
+            if(!lev) {                                   /* the ground must start below the picture */
+                for(int i = 0; i < n; i++) if(!v[i].side && v[i].p.z >= R_NEAR && v[i].s.y < RH << 4) return;
+                continue;
+            }
+            int16_t len[32], low[32];
+            memset(len, 0, sizeof(len)); memset(low, 0, sizeof(low));
+            int ok = 1;
+            for(int i = 0; i < n - 1 && ok; i++) {
+                const vtx_t *p = &v[i], *q = p + 1;
+                if((p->side && p->side == q->side) || p->p.z < R_NEAR || q->p.z < R_NEAR) continue;
+                int32_t x0 = p->s.x, x1 = q->s.x;
+                if(x1 <= x0) { ok = 0; break; }          /* folded */
+                int y = (p->s.y > q->s.y ? p->s.y : q->s.y) + 31;
+                if(x0 < 0) x0 = 0;
+                if(x1 > nb * 256) x1 = nb * 256;
+                for(int k = x0 >> 8; k < nb && k * 256 < x1; k++) {
+                    int from = x0 > k * 256 ? x0 : k * 256, to = x1 < k * 256 + 256 ? x1 : k * 256 + 256;
+                    len[k] += to - from;
+                    y = y < 0 ? 0 : y > RH << 4 ? RH << 4 : y;
+                    if(y > low[k]) low[k] = y;
+                }
+            }
+            if(!ok) continue;
+            for(int k = 0; k < nb; k++)
+                if(len[k] == 256 && left <= k * 256 && right >= k * 256 + 256 && low[k] >> 4 < cover[k]) cover[k] = low[k] >> 4;
+        }
+    }
+}
+
+static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
 
 static void draw_cell(vtx_t *f, vtx_t *n, int row, int rstep, int i, int c0, int c1)
 {
@@ -336,8 +407,8 @@ static void draw_item(int i)
     int f = RH * 866 / 1000, h = (it->h * 41943 >> 14) * f / p.z, w = (it->diam * 41943 >> 14) * f / p.z;
     if(h < 2) return;
     if(w < 1) w = 1;
-    int size = h > 44 ? 64 : h > 22 ? 32 : 16, o = size == 64 ? 0 : size == 32 ? 4096 : 5120, e = size == 64 ? 0 : size == 32 ? 128 : 192;
-    r_sprite(s.x >> 4, (s.y >> 4) + 1, w, h, etr_spr + it->kind * TEX_BYTES + o, size, sext[it->kind] + e, spal[it->kind][fog_of(p.z)]);
+    int size = h > 44 ? 64 : h > 22 ? 32 : 16, o = size == 64 ? 0 : size == 32 ? 4096 : 5120, e = size == 64 ? 0 : size == 32 ? 64 : 96;
+    r_sprite(s.x >> 4, (s.y >> 4) + 1, w, h, etr_spr + it->kind * TEX_BYTES + o, size, srow[it->kind] + e, srun, spal[it->kind][fog_of(p.z)]);
 }
 
 /* ----------------------------------------------- tracks, shadow, spray */
@@ -495,8 +566,6 @@ static void draw_world(void)
     camx = (int32_t)(cam.pos.x * 256); camy = (int32_t)(cam.pos.y * 256); camd = (int32_t)(-cam.pos.z * 256);
     r_camera(cam.yaw, cam.pitch, 0);
     uint32_t t0 = tt_ms();
-    draw_sky();
-    uint32_t t1 = tt_ms(), tuxms = 0;
 
     int32_t cell = czq >> 8, dt = (int32_t)(-tux.pos.z * 256) - 160;        /* Tux goes with the line just before him */
     int rc = camd / cell - 1, tux_row = dt / cell, r1 = rc + 9, r2 = (rc + 18) & ~1, r3 = (rc + 27) & ~3, last = rc + FAR * 256 / cell + 3;
@@ -509,10 +578,18 @@ static void draw_world(void)
 
     static const uint8_t cstep[4] = { 1, 2, 4, 8 }, rstep[4] = { 1, 1, 2, 4 };
     int hi[4] = { r1, r2, r3, last }, lo[4] = { rc, r1 - 1, r2 - 2, r3 - 4 };          /* levels overlap by one line: no holes */
+    int top_of[4] = { r1, r2, r3, last };
+    for(int lev = 0; lev < 4; lev++) {
+        if(hi[lev] > NY - 1) hi[lev] = lo[lev] + (NY - 1 - lo[lev]) / rstep[lev] * rstep[lev];
+        if(lo[lev] < 0) lo[lev] = 0;
+    }
+    static int16_t cover[32];
+    find_cover(cover, lo, hi, cstep, rstep);
+    draw_sky(cover);
+    uint32_t t1 = tt_ms(), tuxms = 0;
+
     for(int lev = 3; lev >= 0; lev--) {
         int cs = cstep[lev], rs = rstep[lev], w = 0, top = hi[lev];
-        if(top > NY - 1) top = lo[lev] + (NY - 1 - lo[lev]) / rs * rs;
-        if(lo[lev] < 0) lo[lev] = 0;
         if(top <= lo[lev]) continue;
         int nv = load_row(vrow[0], top, cs), cc = (int)((int64_t)camx * 256 / cxq) / cs;     /* column under the camera */
         cc = cc < 0 ? 0 : cc > nv - 1 ? nv - 1 : cc;
@@ -522,7 +599,7 @@ static void draw_world(void)
             load_row(nr, r, cs);
             for(int i = 0; i < cc; i++) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
             for(int i = nv - 2; i >= cc; i--) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
-            if(lev && r < hi[lev - 1]) continue;         /* the overlap is redrawn: no items yet */
+            if(lev && r < top_of[lev - 1]) continue;         /* the overlap is redrawn: no items yet */
             int32_t d0 = r * cell, d1 = (r + rs) * cell;
             if(r < tux_row + 6) draw_tracks(d0, d1);
             if(r <= tux_row && tux_row < r + rs) {
@@ -661,7 +738,7 @@ static void draw_hud(void)
         if(state == G_RACE) text(&tt_font_20, RW / 2, 4, 1, t, c_white);
         snprintf(s, sizeof(s), "%d/%d", tux.herring, herrings());
         text(&tt_font_20, RW - 34, 4, 2, s, c_yellow);
-        r_sprite(RW - 18, 30, 28, 28, etr_spr + IT_HERRING * TEX_BYTES + 4096, 32, sext[IT_HERRING] + 128, spal[IT_HERRING][0]);
+        r_sprite(RW - 18, 30, 28, 28, etr_spr + IT_HERRING * TEX_BYTES + 4096, 32, srow[IT_HERRING] + 64, srun, spal[IT_HERRING][0]);
     }
     if(state == G_RACE) {
         snprintf(s, sizeof(s), "%d km/h", (int)(v_len(tux.vel) * 3.6f));

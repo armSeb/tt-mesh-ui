@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 1.6.2 — Tux Racer: a faster sky and ground
+
+- Measured on the XL with 1.6.1: 49 ms per picture, 35 of them for the sky (12) and the ground (23).
+- The sky is only drawn where the ground does not hide it, and computed on a coarser grid.
+- Pixels go to memory eight at a time; sprites draw their opaque runs without testing every pixel; ground
+  seen from below is skipped.
+
 ## 1.6.1 — Tux Racer: sounds on time
 
 - The herring and tree sounds were heard about 0.7 s late: the sound driver queues 64 KB. The game now

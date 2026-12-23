@@ -38,6 +38,7 @@ static inline uint32_t recip(uint32_t a, int *s)
     int i = (a >> 22) & 511;
     return rcp_t[i] - (((rcp_t[i] - rcp_t[i + 1]) >> 1) * ((a >> 12) & 1023) >> 9);
 }
+uint32_t r_recip(uint32_t a, int *s) { return recip(a, s); }
 int  r_sin(int a) { return sin_t[a & 4095]; }
 
 uint16_t r_rgb(int r, int g, int b)
@@ -185,7 +186,7 @@ static inline plane_t plane(const p2_t *a, int32_t y10, int32_t y20, int32_t x10
 
 /* A textured line. p packs both coordinates: v in the high half, u in the low one, each with `bits`
  * whole bits and the rest of 16 for the fraction. The light changes every 4 pixels, and pixels go to
- * memory two by two (this cache does not load lines for writes: every store is a bus access). */
+ * memory eight at a time (this cache does not load lines for writes: a burst costs little more than a store). */
 static inline void tex_span(uint16_t *d, int n, uint32_t p, uint32_t dp, int32_t lv, int32_t ls, const uint8_t *tex, const uint16_t *lut, const int bits)
 {
     const uint32_t um = (1u << bits) - 1, vm = um << bits;
@@ -195,14 +196,29 @@ static inline void tex_span(uint16_t *d, int n, uint32_t p, uint32_t dp, int32_t
     LIGHT();
     if((uintptr_t)d & 2) { *d++ = TEXEL(p); p += dp; n--; }
     ls <<= 2;
-    for(; n >= 4; n -= 4) {
+    for(; n >= 8; n -= 8) {
+        LIGHT();
+        uint32_t a = TEXEL(p); p += dp;
+        a |= (uint32_t)TEXEL(p) << 16; p += dp;
+        uint32_t b = TEXEL(p); p += dp;
+        b |= (uint32_t)TEXEL(p) << 16; p += dp;
+        lv += ls;
+        LIGHT();
+        uint32_t c = TEXEL(p); p += dp;
+        c |= (uint32_t)TEXEL(p) << 16; p += dp;
+        uint32_t e = TEXEL(p); p += dp;
+        e |= (uint32_t)TEXEL(p) << 16; p += dp;
+        lv += ls;
+        d = r_put8(d, a, b, c, e);
+    }
+    if(n >= 4) {
         LIGHT();
         uint32_t a = TEXEL(p); p += dp;
         a |= (uint32_t)TEXEL(p) << 16; p += dp;
         uint32_t b = TEXEL(p); p += dp;
         b |= (uint32_t)TEXEL(p) << 16; p += dp;
         ((uint32_t *)d)[0] = a; ((uint32_t *)d)[1] = b;
-        d += 4; lv += ls;
+        d += 4; lv += ls; n -= 4;
     }
     if(n > 0) {
         LIGHT();
@@ -223,6 +239,8 @@ static void light_span(uint16_t *d, int n, int32_t lv, int32_t ls, const uint16_
 static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *tex, int bits, const uint16_t *lut)
 {
     int32_t x10 = b->s.x - a->s.x, y10 = b->s.y - a->s.y, x20 = c->s.x - a->s.x, y20 = c->s.y - a->s.y;
+    int64_t den64 = (int64_t)x10 * y20 - (int64_t)x20 * y10;
+    if(den64 >= 0) return;                                /* seen from below: behind the ridge that hides it */
     int h1 = y10 < 0 ? -y10 : y10, h2 = y20 < 0 ? -y20 : y20;
     if(!tex && h1 < 160 && h2 < 160) {                    /* small and far: one light level */
         uint32_t k = lut[((a->l + b->l + c->l) / 3 >> 4) & 0x1F0];
@@ -230,10 +248,8 @@ static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_
         SCAN(&a->s, &b->s, &c->s, 0, RH, 0, RW, span(rcv + y * RW + i0, i1 - i0, k););
         return;
     }
-    int64_t den64 = (int64_t)x10 * y20 - (int64_t)x20 * y10;
     int pre = 0;
-    while(den64 > 0x3FFFFFFF || den64 < -0x3FFFFFFF) { den64 >>= 1; pre++; }
-    if(!den64) return;
+    while(den64 < -0x3FFFFFFF) { den64 >>= 1; pre++; }
     rec_t r = rec_of((int32_t)den64);
     r.sh += pre;
     plane_t l = plane(&a->s, y10, y20, x10, x20, a->l, b->l, c->l, r);
@@ -319,27 +335,37 @@ void r_tri_dark(const vtx_t *a, const vtx_t *b, const vtx_t *c, int strong)
 
 /* ------------------------------------------------------------ sprites */
 
-void r_sprite(int x, int y, int w, int h, const uint8_t *px, int size, const uint8_t *ext, const uint16_t *pal)
+/* rows[] = place in runs[] of every line's opaque runs: first and last + 1 column, ended by 255 */
+void r_sprite(int x, int y, int w, int h, const uint8_t *px, int size, const uint16_t *rows, const uint8_t *runs, const uint16_t *pal)
 {
     if(w < 1 || h < 1 || w > 4096 || h > 4096) return;
-    int x0 = x - w / 2, y0 = y - h;
+    int x0 = x - w / 2, y0 = y - h, sh = 31 - __builtin_clz(size);
     if(x0 >= RW || x0 + w <= 0 || y0 >= RH || y <= 0) return;
     uint32_t du = ((uint32_t)size << 16) / w, dv = ((uint32_t)size << 16) / h;
     int ys = y0 < 0 ? 0 : y0, ye = y > RH ? RH : y;
     for(int j = ys; j < ye; j++) {
         int sy = ((j - y0) * dv + (dv >> 1)) >> 16;
         if(sy >= size) sy = size - 1;
-        int e0 = ext[2 * sy], e1 = ext[2 * sy + 1];             /* opaque columns of this line */
-        if(e1 <= e0) continue;
-        int i0 = x0 + e0 * w / size, i1 = x0 + e1 * w / size + 1;
-        if(i0 < 0) i0 = 0;
-        if(i0 < x0) i0 = x0;
-        if(i1 > RW) i1 = RW;
-        if(i1 > x0 + w) i1 = x0 + w;
         const uint8_t *s = px + sy * size;
-        uint16_t *d = rcv + j * RW + i0;
-        uint32_t u = (i0 - x0) * du + (du >> 1);
-        for(int n = i1 - i0; n > 0; n--, d++, u += du) { int k = s[u >> 16]; if(k) *d = pal[k]; }
+        for(const uint8_t *r = runs + rows[sy]; *r != 255; r += 2) {
+            int i0 = (r[0] * w + size / 2) >> sh, i1 = (r[1] * w + size / 2) >> sh;
+            if(i0 < -x0) i0 = -x0;
+            if(i1 > RW - x0) i1 = RW - x0;
+            int n = i1 - i0;
+            if(n <= 0) continue;
+            uint32_t u = i0 * du + (du >> 1), lo = (uint32_t)r[0] << 16;
+            if(u < lo) u = lo;                              /* rounding: stay inside the run */
+            if((u + (n - 1) * du) >> 16 >= r[1] && --n == 0) continue;
+            uint16_t *d = rcv + j * RW + x0 + i0;
+#define SPIX() pal[s[u >> 16]]
+            if((uintptr_t)d & 2) { *d++ = SPIX(); u += du; n--; }
+            for(; n >= 2; n -= 2, d += 2) {
+                uint32_t c = SPIX(); u += du;
+                c |= (uint32_t)SPIX() << 16; u += du;
+                *(uint32_t *)d = c;
+            }
+            if(n > 0) *d = SPIX();
+        }
     }
 }
 

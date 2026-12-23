@@ -2,6 +2,13 @@
 
 # Historique des versions
 
+## 1.6.2 — Tux Racer : ciel et sol plus rapides
+
+- Mesuré sur le XL avec la 1.6.1 : 49 ms par image, dont 35 pour le ciel (12) et le sol (23).
+- Le ciel n'est dessiné que là où le sol ne le cache pas, et calculé sur une grille plus large.
+- Les points partent en mémoire huit par huit ; les arbres et les harengs sont dessinés par morceaux opaques,
+  sans tester chaque point ; le relief vu par-dessous est ignoré.
+
 ## 1.6.1 — Tux Racer : bruitages à l'heure
 
 - Les bruits des harengs et des arbres arrivaient environ 0,7 s en retard : le pilote du son met 64 Ko en

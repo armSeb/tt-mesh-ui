@@ -36,7 +36,7 @@ void r_tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *te
 void r_tri_dark(const vtx_t *a, const vtx_t *b, const vtx_t *c, int strong);   /* shadows and tracks */
 
 /* sprite: w x h pixels with its bottom centre at x, y; index 0 is transparent */
-void r_sprite(int x, int y, int w, int h, const uint8_t *px, int size, const uint8_t *ext, const uint16_t *pal);
+void r_sprite(int x, int y, int w, int h, const uint8_t *px, int size, const uint16_t *rows, const uint8_t *runs, const uint16_t *pal);
 
 /* depth buffered part of the picture (Tux) */
 int  r_zbegin(int x0, int y0, int x1, int y1);
@@ -46,4 +46,19 @@ void r_hline(int y, int x0, int x1, uint16_t col);
 void r_rect(int x, int y, int w, int h, uint16_t col);
 void r_shade(int x, int y, int w, int h);              /* darkens by half */
 void r_copy(void *d, const void *s, int n);            /* n = multiple of 32 */
+uint32_t r_recip(uint32_t a, int *s);                  /* 1/a = r_recip(a) / 2^(62 - s) */
+
+/* eight pixels in one burst; d aligned on 4 */
+static inline uint16_t *r_put8(uint16_t *d, uint32_t a, uint32_t b, uint32_t c, uint32_t e)
+{
+#ifdef __arm__
+    register uint32_t r4 __asm__("r4") = a, r5 __asm__("r5") = b, r6 __asm__("r6") = c, r8 __asm__("r8") = e;
+    __asm__ volatile("stmia %0!, {r4, r5, r6, r8}" : "+r"(d) : "r"(r4), "r"(r5), "r"(r6), "r"(r8) : "memory");
+    return d;
+#else
+    uint32_t *w = (uint32_t *)d;
+    w[0] = a; w[1] = b; w[2] = c; w[3] = e;
+    return d + 8;
+#endif
+}
 #endif
