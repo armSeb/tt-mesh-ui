@@ -2,6 +2,20 @@
 
 # Historique des versions
 
+## 1.6.0 — Tux Racer : cinq pistes, musique, plus fluide
+
+- Les cinq **pistes classiques** du jeu : Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River et Path of
+  Daggers, au choix dans un menu. Les objectifs d'origine (harengs et temps) donnent une à trois étoiles ;
+  les meilleurs temps et les étoiles sont gardés (`etr_best=`).
+- **Musique et bruitages** d'origine : course, victoire, défaite, glisse sur la neige, la glace et la
+  roche, arbres, harengs. Un bouton du menu les coupe (`etr_sound=`). Une musique déjà lancée dans
+  l'app Musique continue à la place.
+- Bunny Hill est intégrée. Les autres pistes et le son sont dans **`tuxracer.dat`** (3,6 Mo), à copier dans
+  `tt-mesh-ui/` ou à la racine de la carte ; la musique y est lue au fur et à mesure. `make tuxracer` le fabrique.
+- **Image plus rapide** : environ un tiers de calcul en moins par image dans le simulateur (plus de
+  divisions dans le moteur, pixels écrits deux par deux, relief hors de l'image ignoré).
+- Les pistes de plus de 655 m de long ou 256 m de dénivelé ne débordent plus.
+
 ## 1.5.0 — Extreme Tux Racer (essai)
 
 - Tuile **Tux Racer** : premier essai de portage d'[Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)

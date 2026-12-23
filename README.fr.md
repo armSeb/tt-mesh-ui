@@ -48,7 +48,8 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
   globe maillé, générique). Tout est calculé en direct, en entiers : moteur 3D 8 bits avec palette,
   et musique jouée par un synthétiseur maison dans le processus audio, image synchronisée sur ce que
   joue le haut-parleur. Toucher l'écran affiche les images/s, toucher encore quitte. Sources : `app/demo/`.
-* **Tux Racer** (essai) : portage d'Extreme Tux Racer avec sa piste Bunny Hill, au doigt.
+* **Tux Racer** : portage d'Extreme Tux Racer avec ses cinq pistes classiques, sa musique et ses bruitages, au
+  doigt. Bunny Hill est intégrée ; copier `tuxracer.dat` dans `tt-mesh-ui/` sur la carte pour le reste.
   Sources : `app/etr/`.
 * **Énergie** : niveau, tension, courant de charge (broche PROG du LTC3455), consommation estimée
   sur batterie, capacité, autonomie, courbe de la dernière heure.

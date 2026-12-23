@@ -29,6 +29,8 @@ typedef struct {
     int mesh_sound;        /* chime on private messages and mentions */
     int mesh_gps;          /* share the GPS position in MeshCore adverts */
     int mesh_ble_sleep;    /* turn the radio's Bluetooth off during deep sleep */
+    int etr_sound;         /* Tux Racer: 1 = music and effects */
+    int etr_best[5], etr_medal[5];    /* best time (1/100 s, 0 = none) and medal (3 = gold) of each course */
     int map_mesh;          /* MeshCore nodes on the map: 0 all, 1 repeaters, 2 none */
     int lang;              /* LANG_EN / LANG_FR (i18n.h) */
 } settings_t;

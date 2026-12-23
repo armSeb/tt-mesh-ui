@@ -29,7 +29,7 @@ uint16_t r_rgb(int r, int g, int b);     /* clamped, in the framebuffer's order 
 p3_t r_xform(int32_t x, int32_t y, int32_t z);
 int  r_project(const p3_t *p, p2_t *s);  /* 0 when too close */
 /* camera space vertex: u, v in Q8 texels, l = light in Q8 (0..31) */
-typedef struct { p3_t p; p2_t s; int32_t u, v, l; } vtx_t;
+typedef struct { p3_t p; p2_t s; int32_t u, v, l; int8_t side, ok; } vtx_t;        /* side, ok: draw_cell in etr.c */
 
 /* lut = 32 light levels of 16 colours; tex = 1 << bits texels wide, 0 = colour 0 only */
 void r_tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *tex, int bits, const uint16_t *lut);
@@ -45,4 +45,5 @@ void r_ztri(const p3_t *a, const p3_t *b, const p3_t *c, int la, int lb, int lc,
 void r_hline(int y, int x0, int x1, uint16_t col);
 void r_rect(int x, int y, int w, int h, uint16_t col);
 void r_shade(int x, int y, int w, int h);              /* darkens by half */
+void r_copy(void *d, const void *s, int n);            /* n = multiple of 32 */
 #endif

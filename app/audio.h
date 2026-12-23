@@ -1,9 +1,10 @@
 #ifndef AUDIO_H
 #define AUDIO_H
 #include <stdint.h>
+#include "etr/pack.h"
 
 enum { AUD_IDLE = 0, AUD_LOADING, AUD_PLAYING, AUD_PAUSED, AUD_ENDED, AUD_ERROR };
-enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP, ACMD_CHIME, ACMD_DEMO };
+enum { ACMD_NONE = 0, ACMD_PLAY, ACMD_STOP, ACMD_PAUSE, ACMD_NEXTPOS, ACMD_PREVPOS, ACMD_BEEP, ACMD_CHIME, ACMD_DEMO, ACMD_GAME };
 
 #define VIS_BANDS 32
 #define VIS_CH    16          /* channels exported for the VU meters */
@@ -45,6 +46,8 @@ typedef struct {
 
     volatile int  demo_ms;        /* demo music: song time heard at demo_stamp (tt_ms) */
     volatile uint32_t demo_stamp;
+
+    snd_ctl_t     game;           /* Tux Racer: music and effects to play (etr/snd.c) */
 
     volatile uint32_t vis_head;   /* number of frames written */
     vis_frame_t   vis[VIS_RING];

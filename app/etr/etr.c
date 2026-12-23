@@ -1,5 +1,5 @@
 /*
- * etr.c - Extreme Tux Racer on the TomTom: one real course, Tux and the original physics (phys.c),
+ * etr.c - Extreme Tux Racer on the TomTom: real courses, Tux and the original physics (phys.c),
  * drawn by a small software renderer (r3d.c) instead of OpenGL.
  *
  * Course, textures, trees and the Tux model come from Extreme Tux Racer 0.8.4 (etr_data.c), and the
@@ -16,6 +16,8 @@
 #include "../gps.h"
 #include "../mc.h"
 #include "../ui_common.h"
+#include "../audio.h"
+#include "../hw.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +35,8 @@ extern int isqrt(uint32_t v);
 #define FOGS 32
 #define FAR 75                                          /* metres, end of the fog like the original */
 
-static int16_t *hq;                                     /* heights, Q7 metres */
+static int16_t *hq;                                     /* heights without the slope, Q7 metres */
+static int32_t row_drop;                                /* the slope: metres per line, Q16 */
 static uint16_t (*lut)[FOGS][512];                      /* terrain, fog, light << 4 | colour */
 static uint16_t (*spal)[FOGS][64];                      /* sprites */
 static uint8_t (*sext)[2 * (64 + 32 + 16)];             /* opaque columns of the sprites' lines */
@@ -110,14 +113,9 @@ static void light_rgb(int l, int *c)
 
 static int game_init(int w, int h, int bgr)
 {
-    hq = malloc(NX * NY * 2); lut = malloc(sizeof(*lut) * TR_KINDS); spal = malloc(sizeof(*spal) * IT_KINDS);
+    lut = malloc(sizeof(*lut) * TR_KINDS); spal = malloc(sizeof(*spal) * IT_KINDS);
     sext = malloc(sizeof(*sext) * IT_KINDS);
-    if(!hq || !lut || !spal || !sext || r_init(w, h, bgr) < 0 || build_tux() < 0) return -1;
-    phys_start();
-    cxq = (int32_t)(etr_course.w * 65536 / (NX - 1)); czq = (int32_t)(etr_course.l * 65536 / (NY - 1));
-    float drop = etr_course.l / NY * tanf(etr_course.angle * 3.14159265f / 180) * 128, k = etr_course.scale / 255 * 128;
-    for(int y = 0, i = 0; y < NY; y++)
-        for(int x = 0; x < NX; x++, i++) hq[i] = (int16_t)((etr_elev[i] - 127) * k - y * drop);
+    if(!lut || !spal || !sext || r_init(w, h, bgr) < 0 || build_tux() < 0) return -1;
 
     int lc[3];
     for(int l = 0; l < 32; l++) {
@@ -168,8 +166,21 @@ static int game_init(int w, int h, int bgr)
     return 0;
 }
 
+static int load_course(int i)
+{
+    free(hq); hq = 0;
+    if(course_load(i) < 0 || !(hq = malloc(NX * NY * 2))) return -1;
+    cxq = (int32_t)(etr_course.w * 65536 / (NX - 1)); czq = (int32_t)(etr_course.l * 65536 / (NY - 1));
+    row_drop = (int32_t)(etr_course.l / NY * tanf(etr_course.angle * 3.14159265f / 180) * 65536);
+    int32_t k = (int32_t)(etr_course.scale / 255 * 128 * 65536);
+    const uint8_t *e = etr_elev;
+    for(int n = 0; n < NX * NY; n++) hq[n] = (int16_t)(((e[n] - 127) * k) >> 16);
+    return 0;
+}
+
 static void game_free(void)
 {
+    course_free();
     free(hq); free(lut); free(spal); free(sext); free(pv); r_free();
     hq = 0; lut = 0; spal = 0; sext = 0; pv = 0;
 }
@@ -235,13 +246,18 @@ static void draw_sky(void)
             uint16_t *d = rcv + (y - 8 + j) * RW;
             if(white) { r_hline(y - 8 + j, 0, RW, c_white); continue; }
             for(int c = 0; c < nc - 1; c++) {
-                int32_t u0 = pu[c] + (u[c] - pu[c]) / 8 * j, u1 = pu[c + 1] + (u[c + 1] - pu[c + 1]) / 8 * j;
-                int32_t v0 = pvv[c] + (v[c] - pvv[c]) / 8 * j, v1 = pvv[c + 1] + (v[c + 1] - pvv[c + 1]) / 8 * j;
+                int32_t u0 = pu[c] + ((u[c] - pu[c]) >> 3) * j, u1 = pu[c + 1] + ((u[c + 1] - pu[c + 1]) >> 3) * j;
+                int32_t v0 = pvv[c] + ((v[c] - pvv[c]) >> 3) * j, v1 = pvv[c + 1] + ((v[c + 1] - pvv[c + 1]) >> 3) * j;
                 int32_t du = (u1 - u0) >> 4, sv = (v0 + v1) >> 17;
                 const uint8_t *s = etr_sky + (sv < 0 ? 0 : sv > SKY_H - 1 ? SKY_H - 1 : sv) * SKY_W;
                 if(u0 < 0 || u1 < 0 || u0 >= SKY_W << 16 || u1 >= SKY_W << 16) {
                     for(int i = 0; i < 16; i++, u0 += du) { int k = u0 >> 16; *d++ = skypal[s[k < 0 ? 0 : k > SKY_W - 1 ? SKY_W - 1 : k]]; }
-                } else for(int i = 0; i < 16; i++, u0 += du) *d++ = skypal[s[u0 >> 16]];
+                } else for(int i = 0; i < 8; i++, d += 2) {
+                    uint32_t a = skypal[s[u0 >> 16]];
+                    u0 += du;
+                    *(uint32_t *)d = a | (uint32_t)skypal[s[u0 >> 16]] << 16;
+                    u0 += du;
+                }
             }
         }
     }
@@ -258,17 +274,19 @@ static int load_row(vtx_t *o, int row, int step)
     const int32_t *m = r_cam;
     int32_t z = (int32_t)(((int64_t)row * czq) >> 8) - camd;
     int32_t bx = m[2] * z, by = m[5] * z, bz = m[8] * z, vv = (int32_t)(((int64_t)row * czq * 2731) >> 16);   /* texels, Q8: 64 for 6 m */
+    int32_t base = -(int32_t)(((int64_t)row * row_drop) >> 8) - camy, wide = RW * 1200 / RH;                  /* a little more than half the width, Q10 */
     const int16_t *h = hq + row * NX;
     const uint8_t *s = etr_surf + row * NX;
     int n = 0;
     for(int c = 0;; c += step) {
         if(c > NX - 1) c = NX - 1;
-        int32_t wx = (c * cxq) >> 8, x = wx - camx, y = h[c] * 2 - camy;
+        int32_t wx = (c * cxq) >> 8, x = wx - camx, y = h[c] * 2 + base;
         vtx_t *v = &o[n++];
-        v->p.x = (m[0] * x + m[1] * y + bx) >> 14;
+        int32_t px = (m[0] * x + m[1] * y + bx) >> 14, pz = (m[6] * x + m[7] * y + bz) >> 14, lim = (pz * wide) >> 11;
+        v->side = px > lim ? 1 : -px > lim ? -1 : 0;
+        v->p.x = px; v->p.z = pz;
         v->p.y = (m[3] * x + m[4] * y + by) >> 14;
-        v->p.z = (m[6] * x + m[7] * y + bz) >> 14;
-        r_project(&v->p, &v->s);
+        v->ok = 0;
         v->u = (wx * 2731) >> 8; v->v = vv; v->l = (s[c] & 31) << 8;
         if(c == NX - 1) return n;
     }
@@ -276,10 +294,14 @@ static int load_row(vtx_t *o, int row, int step)
 
 static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
 
-static void draw_cell(const vtx_t *f, const vtx_t *n, int row, int rstep, int i, int c0, int c1)
+static inline void project(vtx_t *v) { if(!v->ok) { v->ok = 1; r_project(&v->p, &v->s); } }
+
+static void draw_cell(vtx_t *f, vtx_t *n, int row, int rstep, int i, int c0, int c1)
 {
-    const vtx_t *a = &n[i], *b = &n[i + 1], *c = &f[i], *d = &f[i + 1];       /* a b near, c d far */
+    vtx_t *a = &n[i], *b = &n[i + 1], *c = &f[i], *d = &f[i + 1];             /* a b near, c d far */
+    if(a->side && a->side == b->side && a->side == c->side && a->side == d->side) return;       /* beside the picture */
     if(a->p.z < R_NEAR && b->p.z < R_NEAR && c->p.z < R_NEAR && d->p.z < R_NEAR) return;
+    project(a); project(b); project(c); project(d);
     if(a->p.z >= R_NEAR && b->p.z >= R_NEAR && c->p.z >= R_NEAR && d->p.z >= R_NEAR) {
         int x1 = RW << 4, y1 = RH << 4;
         if((a->s.x < 0 && b->s.x < 0 && c->s.x < 0 && d->s.x < 0) || (a->s.x >= x1 && b->s.x >= x1 && c->s.x >= x1 && d->s.x >= x1) ||
@@ -302,11 +324,13 @@ static void draw_cell(const vtx_t *f, const vtx_t *n, int row, int rstep, int i,
     else { TRI(a, b, c, major(ta, tb, tc)); TRI(b, d, c, major(tb, td, tc)); }
 }
 
+static inline int32_t item_d(const etr_item_t *it) { return (int32_t)((uint32_t)it->d * 41943u >> 14); }      /* cm -> Q8 m */
+
 static void draw_item(int i)
 {
     const etr_item_t *it = &etr_items[i];
     if(it->kind == IT_HERRING && item_taken[i]) return;
-    p3_t p = r_xform(((it->x * 41943) >> 14) - camx, (int32_t)(item_y[i] * 256) - camy, ((it->d * 41943) >> 14) - camd);
+    p3_t p = r_xform(((it->x * 41943) >> 14) - camx, (int32_t)(item_y[i] * 256) - camy, item_d(it) - camd);
     p2_t s;
     if(p.z < 200 || p.z > FAR * 256 || !r_project(&p, &s)) return;
     int f = RH * 866 / 1000, h = (it->h * 41943 >> 14) * f / p.z, w = (it->diam * 41943 >> 14) * f / p.z;
@@ -481,7 +505,7 @@ static void draw_world(void)
     if(last > NY - 1) last = NY - 1;
     last &= ~3;                                          /* lines are multiples of the step: the ground does not swim */
     int item = 0, n = etr_nitems;
-    { int a = 0; while(a < n) { int m = (a + n) / 2; if(((etr_items[m].d * 41943) >> 14) < camd + FAR * 256) a = m + 1; else n = m; } item = n - 1; }
+    { int a = 0; while(a < n) { int m = (a + n) / 2; if(item_d(&etr_items[m]) < camd + FAR * 256) a = m + 1; else n = m; } item = n - 1; }
 
     static const uint8_t cstep[4] = { 1, 2, 4, 8 }, rstep[4] = { 1, 1, 2, 4 };
     int hi[4] = { r1, r2, r3, last }, lo[4] = { rc, r1 - 1, r2 - 2, r3 - 4 };          /* levels overlap by one line: no holes */
@@ -502,12 +526,12 @@ static void draw_world(void)
             int32_t d0 = r * cell, d1 = (r + rs) * cell;
             if(r < tux_row + 6) draw_tracks(d0, d1);
             if(r <= tux_row && tux_row < r + rs) {
-                for(; item >= 0 && ((etr_items[item].d * 41943) >> 14) > dt + 160; item--) draw_item(item);
+                for(; item >= 0 && item_d(&etr_items[item]) > dt + 160; item--) draw_item(item);
                 uint32_t t = tt_ms();
                 draw_shadow(); draw_tux(); draw_spray();
                 tuxms = tt_ms() - t;
             }
-            for(; item >= 0 && ((etr_items[item].d * 41943) >> 14) >= d0; item--) draw_item(item);
+            for(; item >= 0 && item_d(&etr_items[item]) >= d0; item--) draw_item(item);
         }
     }
     uint32_t t2 = tt_ms();
@@ -567,9 +591,9 @@ static void text(const lv_font_t *f, int x, int y, int align, const char *s, uin
 
 /* --------------------------------------------------- screens and touch */
 
-enum { G_READY, G_RACE, G_PAUSE, G_END };
+enum { G_MENU, G_READY, G_RACE, G_PAUSE, G_END };
 static int state, fps, frame_ms;
-static float best;
+static int course, medal, record, has_pack, sound;       /* sound: 1 = ours to play and stop */
 
 static void fmt_time(char *s, int n, float t)
 {
@@ -588,6 +612,40 @@ static void button(int i, const char *s)
     r_rect((RW - BW) / 2, button_y(i), BW, BH, c_blue);
     text(&tt_font_20, RW / 2, button_y(i) + 7, 1, s, c_white);
 }
+static const char *stars(int n)                          /* medals: bronze, silver, gold */
+{
+    static const char *const t[] = { "\u2606\u2606\u2606", "\u2605\u2606\u2606", "\u2605\u2605\u2606", "\u2605\u2605\u2605" };
+    return t[n & 3];
+}
+
+#define ROW_Y 40
+#define ROW_H ((RH - ROW_Y - 20) / ETR_NCOURSES)
+static void draw_menu(void)
+{
+    r_shade(0, 0, RW, RH);
+    text(&tt_font_20, RW / 2, 8, 1, "Extreme Tux Racer", c_white);
+    text(&tt_font_20, 14, 8, 0, settings.etr_sound ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_MUTE, has_pack ? c_white : c_dim);
+    text(&tt_font_20, RW - 14, 8, 2, LV_SYMBOL_CLOSE, c_white);
+    for(int i = 0; i < ETR_NCOURSES; i++) {
+        int y = ROW_Y + i * ROW_H, ty = y + (ROW_H - 4 - 24) / 2, ok = has_pack || etr_courses[i].elev;
+        char t[24];
+        if(ok) r_rect(8, y, RW - 16, ROW_H - 4, c_blue);
+        text(&tt_font_20, 18, ty, 0, etr_courses[i].name, ok ? c_white : c_dim);
+        if(!settings.etr_best[i]) continue;
+        fmt_time(t, sizeof(t), settings.etr_best[i] * 0.01f + 0.001f);
+        text(&tt_font_14, RW - 16, ty + 4, 2, t, c_white);
+        text(&tt_font_14, RW - 76, ty + 4, 2, stars(settings.etr_medal[i]), c_yellow);
+    }
+    text(&tt_font_12, RW / 2, RH - 18, 1, has_pack ? TR("D'après Extreme Tux Racer, licence GPL", "Based on Extreme Tux Racer, GPL licence") :
+         TR("Autres pistes et son : copier tuxracer.dat", "Other courses and sound: copy tuxracer.dat"), has_pack ? c_dim : c_yellow);
+}
+static int menu_at(int x, int y)                         /* a course, or -2: sound, -3: quit, -1: nothing */
+{
+    if(y < ROW_Y - 2) return x < 60 ? -2 : x > RW - 60 ? -3 : -1;
+    int i = (y - ROW_Y) / ROW_H;
+    return y >= ROW_Y && i < ETR_NCOURSES && (has_pack || etr_courses[i].elev) ? i : -1;
+}
+
 static int button_at(int x, int y)
 {
     if(x < (RW - BW) / 2 || x > (RW + BW) / 2) return -1;
@@ -600,7 +658,7 @@ static void draw_hud(void)
     char s[64], t[24];
     if(state == G_RACE || state == G_END) {
         fmt_time(t, sizeof(t), tux.time);
-        text(&tt_font_20, RW / 2, 4, 1, t, c_white);
+        if(state == G_RACE) text(&tt_font_20, RW / 2, 4, 1, t, c_white);
         snprintf(s, sizeof(s), "%d/%d", tux.herring, herrings());
         text(&tt_font_20, RW - 34, 4, 2, s, c_yellow);
         r_sprite(RW - 18, 30, 28, 28, etr_spr + IT_HERRING * TEX_BYTES + 4096, 32, sext[IT_HERRING] + 128, spal[IT_HERRING][0]);
@@ -620,31 +678,34 @@ static void draw_hud(void)
             text(&tt_font_14, RW / 2, RH - 24, 1, TR("bas : freiner", "bottom: brake"), c_white);
         }
     }
+    if(state == G_MENU) draw_menu();
     if(state == G_READY) {
         r_shade(0, 0, RW, RH);
-        text(&tt_font_32, RW / 2, RH / 2 - 100, 1, "Extreme Tux Racer", c_white);
-        text(&tt_font_20, RW / 2, RH / 2 - 58, 1, etr_course.name, c_yellow);
+        text(&tt_font_32, RW / 2, RH / 2 - 106, 1, etr_course.name, c_white);
+        snprintf(s, sizeof(s), TR("%s %d harengs en %d s   %s %d en %d s", "%s %d herring in %d s   %s %d in %d s"),
+                 "\u2605", etr_course.goal_n[0], etr_course.goal_t[0], stars(3), etr_course.goal_n[2], etr_course.goal_t[2]);
+        text(&tt_font_14, RW / 2, RH / 2 - 60, 1, s, c_yellow);
         text(&tt_font_14, RW / 2, RH / 2 - 24, 1, TR("Doigt à gauche ou à droite : tourner", "Finger left or right: steer"), c_white);
-        text(&tt_font_14, RW / 2, RH / 2 - 4, 1, TR("En haut : charger un saut, relâcher pour sauter", "Top: load a jump, release to jump"), c_white);
+        text(&tt_font_14, RW / 2, RH / 2 - 4, 1, TR("En haut : charger un saut, puis relâcher", "Top: load a jump, release to jump"), c_white);
         text(&tt_font_14, RW / 2, RH / 2 + 16, 1, TR("En bas : freiner", "Bottom: brake"), c_white);
         text(&tt_font_20, RW / 2, RH / 2 + 48, 1, TR("Toucher pour partir", "Touch to start"), c_yellow);
-        text(&tt_font_12, RW / 2, RH - 34, 1, TR("D'après Extreme Tux Racer, licence GPL", "Based on Extreme Tux Racer, GPL licence"), c_dim);
         text(&tt_font_12, RW / 2, RH - 19, 1, "Jasmin F. Patry, The Extreme Tux Racer Team", c_dim);
     } else if(state == G_PAUSE) {
         r_shade(0, 0, RW, RH);
         text(&tt_font_32, RW / 2, RH / 2 - 76, 1, TR("Pause", "Paused"), c_white);
         button(0, TR("Continuer", "Resume"));
-        button(1, TR("Quitter", "Quit"));
+        button(1, TR("Autres pistes", "Other courses"));
     } else if(state == G_END) {
         r_shade(0, 0, RW, RH);
         fmt_time(t, sizeof(t), tux.time);
-        text(&tt_font_32, RW / 2, RH / 2 - 100, 1, t, c_white);
+        text(&tt_font_32, RW / 2, RH / 2 - 114, 1, t, record ? c_yellow : c_white);
+        text(&tt_font_20, RW / 2, RH / 2 - 78, 1, stars(medal), c_yellow);
         char b[24];
-        fmt_time(b, sizeof(b), best);
+        fmt_time(b, sizeof(b), settings.etr_best[course] * 0.01f + 0.001f);
         snprintf(s, sizeof(s), TR("Harengs : %d/%d   Meilleur temps : %s", "Herring: %d/%d   Best time: %s"), tux.herring, herrings(), b);
-        text(&tt_font_14, RW / 2, RH / 2 - 56, 1, s, c_yellow);
+        text(&tt_font_14, RW / 2, RH / 2 - 48, 1, s, c_white);
         button(0, TR("Recommencer", "Play again"));
-        button(1, TR("Quitter", "Quit"));
+        button(1, TR("Autres pistes", "Other courses"));
     }
     if(state != G_RACE) return;
     snprintf(s, sizeof(s), TR("%d images/s, %d ms", "%d fps, %d ms"), fps, frame_ms);
@@ -667,6 +728,37 @@ static void finger(int down, int x, int y, control_t *c)
     c->paddle = !c->brake && !c->charge && !tux.airborne && v_len(tux.vel) < 14;
 }
 
+/* ------------------------------------------------------------- sound */
+
+static void sound_on(void)                               /* the user's own music goes on if it is playing */
+{
+    if(!audio || !has_pack || !settings.etr_sound || audio->state == AUD_PLAYING || audio->state == AUD_LOADING) return;
+    memset((void *)&audio->game, 0, sizeof(audio->game));
+    audio_cmd(ACMD_GAME, 0);
+    sound = 1;
+}
+static void sound_off(void) { if(sound) audio_cmd(ACMD_STOP, 0); sound = 0; }
+static void music(int k) { if(sound) { audio->game.music = k; audio->game.music_seq++; } }
+
+static void sound_step(void)
+{
+    static int hits, herring;
+    if(sound && state == G_RACE) {
+        float v = v_len(tux.vel) * (1 / 22.0f), t = fabsf(tux.turn);
+        int k = phys_terrain(tux.pos.x, tux.pos.z);
+        if(k == TR_SNOW) v *= tux.braking ? 1 : 0.3f + 0.5f * t;
+        if(tux.airborne) v = 0;
+        audio->game.slide = k;
+        audio->game.slide_vol = v > 1 ? 256 : (int)(v * 256);
+        if(tux.hits > hits) audio->game.hit_seq++;
+        if(tux.herring > herring) audio->game.pickup_seq++;
+    } else if(sound) audio->game.slide_vol = 0;
+    hits = tux.hits; herring = tux.herring;
+    if(sound) audio->game.paused = state == G_PAUSE;
+}
+
+static void race_music(void) { music(course == 0 ? SND_CALM : course == 1 ? SND_SPUNKY : SND_RACE); }       /* courses/events.lst */
+
 static void restart(void)
 {
     phys_start();
@@ -684,7 +776,11 @@ static void advance(const control_t *c, float dt)
     spray_step(dt);
     if(tux.finished && v_len(tux.vel) < 3 && state == G_RACE) {
         state = G_END;
-        if(best == 0 || tux.time < best) best = tux.time;
+        int t = (int)(tux.time * 100);
+        medal = record = 0;                              /* courses/events.lst: enough herring in little enough time */
+        for(int i = 0; i < 3; i++) if(tux.herring >= etr_course.goal_n[i] && tux.time <= etr_course.goal_t[i]) medal = i + 1;
+        if(!settings.etr_best[course] || t < settings.etr_best[course]) { settings.etr_best[course] = t; record = 1; }
+        if(medal > settings.etr_medal[course]) settings.etr_medal[course] = medal;
     }
 }
 
@@ -692,7 +788,7 @@ static void blit(uint8_t *fb, int stride, int bpp)
 {
     for(int y = 0; y < RH; y++) {
         const uint16_t *s = rcv + y * RW;
-        if(bpp == 16) { memcpy(fb + y * stride, s, RW * 2); continue; }
+        if(bpp == 16) { r_copy(fb + y * stride, s, RW * 2); continue; }
         uint32_t *d = (uint32_t *)(fb + y * stride);
         for(int x = 0; x < RW; x++) { uint32_t c = s[x]; d[x] = (c >> 11) << 19 | ((c >> 5) & 63) << 10 | (c & 31) << 3; }
     }
@@ -714,14 +810,19 @@ int etr_run(void)
     int w, h, stride, bpp, bgr, x, y;
     if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || (w & 15)) return -1;
     uint32_t t0 = tt_ms();
-    if(game_init(w, h, bgr) < 0) { game_free(); tt_puts("etr: out of memory\n"); return -1; }
+    int fd = pack_open();
+    has_pack = fd >= 0;
+    if(has_pack) tt_close(fd);
+    course = 0;
+    if(game_init(w, h, bgr) < 0 || load_course(0) < 0) { game_free(); tt_puts("etr: out of memory\n"); return -1; }
     char msg[64];
     snprintf(msg, sizeof(msg), "etr: ready in %u ms\n", (unsigned)(tt_ms() - t0));
     tt_puts(msg);
     restart();
     memset(prof, 0, sizeof(prof));
-    state = G_READY;
-    int was = demo_touch_xy(&x, &y), total = 0, n = 0, busy = 0, redraw = 1;
+    state = G_MENU;
+    sound_on();
+    int was = demo_touch_xy(&x, &y), total = 0, n = 0, busy = 0, redraw = 1, saved = 1;
     uint32_t last = tt_ms(), fps0 = last, poll = 0, other = 0;
     for(int quit = 0; !quit;) {
         uint32_t now = tt_ms();
@@ -731,15 +832,44 @@ int etr_run(void)
         if(dt < 0.002f) dt = 0.002f;
         int down = demo_touch_xy(&x, &y), hit = down && !was;
         was = down;
-        if(state == G_READY && hit) { state = G_RACE; redraw = 1; now = last = tt_ms(); }
+        if(state == G_MENU && hit) {
+            int m = menu_at(x, y);
+            if(m == -3) quit = 1;
+            else if(m == -2 && has_pack) {
+                settings.etr_sound = !settings.etr_sound;
+                if(settings.etr_sound) sound_on(); else sound_off();
+                redraw = 1;
+            } else if(m >= 0) {
+                uint32_t a = tt_ms();
+                if(load_course(m) < 0) {                 /* card taken out: back to the built-in one */
+                    has_pack = 0; m = 0;
+                    if(load_course(0) < 0) break;
+                } else state = G_READY;
+                course = m;
+                restart();
+                snprintf(msg, sizeof(msg), "etr: course %d in %u ms\n", m, (unsigned)(tt_ms() - a));
+                tt_puts(msg);
+                redraw = 1; last = tt_ms();
+            }
+        } else if(state == G_READY && hit) { state = G_RACE; race_music(); redraw = 1; now = last = tt_ms(); }
         else if(state == G_RACE) {
             if(hit && x < 48 && y < 40) { state = G_PAUSE; redraw = 1; }
-            else { control_t c; finger(down, x, y, &c); advance(&c, dt); redraw = 1; }
+            else {
+                control_t c;
+                finger(down, x, y, &c);
+                advance(&c, dt);
+                redraw = 1;
+                if(state == G_END) { music(medal ? SND_WON : SND_LOST); saved = 0; }
+            }
         } else if(hit && (state == G_PAUSE || state == G_END)) {
             int b = button_at(x, y);
-            if(b == 1) quit = 1;
-            else if(b == 0) { if(state == G_END) restart(); state = G_RACE; redraw = 1; }
+            if(b == 1) { state = G_MENU; music(SND_NONE); redraw = 1; }
+            else if(b == 0) {
+                if(state == G_END) { restart(); race_music(); }
+                state = G_RACE; redraw = 1;
+            }
         }
+        sound_step();
         if(redraw) {
             uint32_t a = tt_ms();
             other += a - now;
@@ -750,6 +880,7 @@ int etr_run(void)
             blit(fb, stride, bpp);
             prof[3] += tt_ms() - c; other += c - b;
             redraw = 0;
+            if(!saved) { saved = 1; hw_settings_save(); last = tt_ms(); }       /* results are on screen */
             if(state == G_RACE) { n++; total++; busy += tt_ms() - now; }
         }
         if(now - poll > 100) { gps_poll(); mc_poll(); lv_display_trigger_activity(NULL); poll = now; }
@@ -759,6 +890,8 @@ int etr_run(void)
         else if(spent < 16) tt_sleep_ms(16 - spent);
     }
     report(total, other);
+    sound_off();
+    hw_settings_save();                                  /* the sound switch; nothing is written without a change */
     game_free();
     while(demo_touch_xy(&x, &y)) tt_sleep_ms(20);
     demo_touch_done();
@@ -784,15 +917,20 @@ static void pilot(control_t *c)
     c->paddle = !tux.airborne && v_len(tux.vel) < 14;
 }
 
-/* --etr-shot: the race at t ms with the automatic pilot; 0 = start screen, -1 = pause, -2 = results */
-int etr_shot(int t)
+/* --etr-shot: the race at t ms with the automatic pilot; 0 = start screen, -1 = pause, -2 = results, -3 = menu */
+int etr_shot(int t, int k)
 {
     uint8_t *fb;
     int w, h, stride, bpp, bgr;
     if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || game_init(w, h, bgr) < 0) return 1;
+    pack_test_path = "out/tuxracer.dat";
+    int fd = pack_open();
+    has_pack = fd >= 0;
+    if(load_course(course = k) < 0) { tt_puts("etr: no such course\n"); return 1; }
     restart();
-    state = t ? G_RACE : G_READY;
-    int end = t == -1 ? 9000 : t == -2 ? 200000 : t;
+    state = t == -3 ? G_MENU : t ? G_RACE : G_READY;
+    if(t == -3) { settings.etr_best[0] = 3123; settings.etr_medal[0] = 2; settings.etr_best[3] = 15000; settings.etr_medal[3] = 0; }
+    int end = t == -1 ? 9000 : t == -2 ? 400000 : t;
     for(int ms = 0; ms < end && state != G_END; ms += 40) { control_t c; pilot(&c); advance(&c, 0.04f); }
     if(t == -1) state = G_PAUSE;
     fps = 25; frame_ms = 40;
@@ -807,10 +945,11 @@ int etr_shot(int t)
 }
 
 /* --etr-bench [w h]: a whole race with the automatic pilot, 40 ms steps, into memory */
-int etr_bench(int w, int h)
+int etr_bench(int w, int h, int k)
 {
     static uint8_t fbm[480 * 272 * 2];
-    if(w > 480 || h > 272 || (w & 15) || game_init(w, h, 0) < 0) return 1;
+    pack_test_path = "out/tuxracer.dat";
+    if(w > 480 || h > 272 || (w & 15) || game_init(w, h, 0) < 0 || load_course(course = k) < 0) return 1;
     restart();
     state = G_RACE;
     memset(prof, 0, sizeof(prof));

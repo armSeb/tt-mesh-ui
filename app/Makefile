@@ -30,7 +30,7 @@ XZ_SRC  := $(addprefix $(XZ)/linux/lib/xz/,xz_crc32.c xz_dec_stream.c xz_dec_lzm
 APP     := main.c ui.c calib.c app_gps.c app_map.c app_music.c app_energy.c app_settings.c app_mesh.c mc.c mc_crypto.c emoji.c tz.c \
            gps.c audio.c hw.c power.c tt_util.c map_proc.c map/ttmap.c $(wildcard fonts/*.c) \
            demo/demo.c demo/scenes.c demo/gfx.c demo/synth.c \
-           etr/etr.c etr/phys.c etr/r3d.c etr/etr_data.c
+           etr/etr.c etr/phys.c etr/course.c etr/pack.c etr/snd.c etr/r3d.c etr/etr_data.c
 OBJ     := $(BUILD)/start.o $(patsubst %.c,$(BUILD)/app/%.o,$(APP)) \
            $(patsubst $(LVGL)/%.c,$(BUILD)/lvgl/%.o,$(LV_SRC)) \
            $(patsubst $(XMP)/src/%.c,$(BUILD)/xmp/%.o,$(XMP_SRC)) \

@@ -2,6 +2,20 @@
 
 # Changelog
 
+## 1.6.0 — Tux Racer: five courses, music, faster
+
+- The five **classic courses** of the game: Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River and Path of
+  Daggers, chosen from a menu. The original goals (herring and time) give one to three stars; best times
+  and stars are kept (`etr_best=`).
+- **Music and sounds** of the original: race, victory and defeat tunes, sliding on snow, ice and rock,
+  trees, herring. A button in the menu turns them off (`etr_sound=`). Music already playing in the
+  Music app goes on instead.
+- Bunny Hill is built in. The other courses and the sounds are in **`tuxracer.dat`** (3.6 MB), to copy to
+  `tt-mesh-ui/` or to the root of the card; the music is read from there bit by bit. `make tuxracer` makes it.
+- **Faster picture**: about a third less computing time per picture in the simulator (no more divisions
+  in the renderer, pixels written two by two, ground beside the picture skipped).
+- Courses longer than 655 m or deeper than 256 m no longer overflow.
+
 ## 1.5.0 — Extreme Tux Racer (trial)
 
 - **Tux Racer** tile: first trial of a port of [Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)

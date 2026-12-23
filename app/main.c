@@ -426,14 +426,14 @@ int main(int argc, char **argv)
         extern int demo_bench(int w, int h, int frames);
         return demo_bench(argc > 2 ? atoi(argv[2]) : 320, argc > 3 ? atoi(argv[3]) : 240, argc > 4 ? atoi(argv[4]) : 60);
     }
-    if(argc > 3 && !strcmp(argv[1], "--etr-shot")) {   /* --etr-shot fb.raw t_ms: the sledge game at a time (<= 0: its menus) */
+    if(argc > 3 && !strcmp(argv[1], "--etr-shot")) {   /* --etr-shot fb.raw t_ms [course]: the sledge game at a time (<= 0: its menus) */
         if(fb_init_sim(argv[2]) < 0) return 1;
-        extern int etr_shot(int t);
-        return etr_shot(atoi(argv[3]));
+        extern int etr_shot(int t, int course);
+        return etr_shot(atoi(argv[3]), argc > 4 ? atoi(argv[4]) : 0);
     }
-    if(argc > 1 && !strcmp(argv[1], "--etr-bench")) {  /* --etr-bench [480 272]: ms per frame over a whole race */
-        extern int etr_bench(int w, int h);
-        return etr_bench(argc > 2 ? atoi(argv[2]) : 480, argc > 3 ? atoi(argv[3]) : 272);
+    if(argc > 1 && !strcmp(argv[1], "--etr-bench")) {  /* --etr-bench [480 272 [course]]: ms per frame over a whole race */
+        extern int etr_bench(int w, int h, int course);
+        return etr_bench(argc > 2 ? atoi(argv[2]) : 480, argc > 3 ? atoi(argv[3]) : 272, argc > 4 ? atoi(argv[4]) : 0);
     }
     if(argc > 3 && !strcmp(argv[1], "--render"))       /* --render in.xm out.raw seconds */
         return audio_render_test(argv[2], argv[3], argc > 4 ? argv[4][0] - '0' : 5);

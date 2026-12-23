@@ -10,6 +10,7 @@ int RW, RH, r_bgr, r_ntri;
 uint16_t *rcv;
 int32_t r_cam[9];
 static int16_t sin_t[4096];
+static uint32_t rcp_t[513];
 static uint16_t *zbuf;                   /* ZW x ZH, for Tux only */
 #define ZW 256
 #define ZH 200
@@ -22,11 +23,21 @@ int r_init(int w, int h, int bgr)
     zbuf = malloc(ZW * ZH * 2);
     if(!rcv || !zbuf) { r_free(); return -1; }
     for(int i = 0; i < 4096; i++) sin_t[i] = (int16_t)lrintf(16384.0f * sinf(6.28318531f * i / 4096));
+    for(int i = 0; i <= 512; i++) rcp_t[i] = (uint32_t)(((uint64_t)1 << 40) / (512 + i));
     f16 = h * 13856 / 1000;                        /* 60 degrees high, like the original */
     return 0;
 }
 
 void r_free(void) { free(rcv); free(zbuf); rcv = 0; zbuf = 0; }
+/* 1/a without a division (this CPU has none): 512 intervals, linear between them, 20 exact bits.
+ * 1/a = recip(a) / 2^(62 - clz(a)) */
+static inline uint32_t recip(uint32_t a, int *s)
+{
+    *s = __builtin_clz(a);
+    a <<= *s;
+    int i = (a >> 22) & 511;
+    return rcp_t[i] - (((rcp_t[i] - rcp_t[i + 1]) >> 1) * ((a >> 12) & 1023) >> 9);
+}
 int  r_sin(int a) { return sin_t[a & 4095]; }
 
 uint16_t r_rgb(int r, int g, int b)
@@ -60,7 +71,9 @@ static inline int32_t lim(int32_t v) { return v < -LIM ? -LIM : v > LIM ? LIM : 
 int r_project(const p3_t *p, p2_t *s)
 {
     if(p->z < R_NEAR) return 0;
-    int32_t k = (f16 << 14) / p->z;
+    int c;
+    uint32_t q = recip(p->z, &c);
+    int32_t k = (int32_t)(((uint64_t)q * (uint32_t)f16) >> (48 - c));
     s->x = lim((RW << 3) + (int32_t)(((int64_t)p->x * k) >> 14));
     s->y = lim((RH << 3) - (int32_t)(((int64_t)p->y * k) >> 14));
     return 1;
@@ -104,12 +117,21 @@ typedef struct { int32_t rec; int sh; } rec_t;
 static inline rec_t rec_of(int32_t den)
 {
     uint32_t a = den < 0 ? -(uint32_t)den : (uint32_t)den;
-    int s = __builtin_clz(a);
-    rec_t r = { (int32_t)(0x7FFFFFFFu / ((a << s) >> 16)), 47 - s };     /* 1/a = rec / 2^sh */
+    int s;
+    rec_t r;
+    r.rec = (int32_t)(recip(a, &s) >> 15); r.sh = 47 - s;                /* 1/a = rec / 2^sh */
     if(den < 0) r.rec = -r.rec;
     return r;
 }
 static inline int32_t scale_rec(int64_t num, rec_t r, int up) { return (int32_t)((num * r.rec) >> (r.sh - up)); }
+
+/* slope of an edge, pixels per line in Q16 (dy > 0) */
+static inline int32_t slope(int32_t dx, int32_t dy)
+{
+    int s;
+    uint32_t q = recip(dy, &s);
+    return (int32_t)(((int64_t)dx * (int32_t)(q >> 1)) >> (45 - s));
+}
 
 /* the lines of a triangle: runs the last argument with y, i0, i1 */
 #define SCAN(A, B, C, YMIN, YMAX, XMIN, XMAX, ...) do { \
@@ -120,7 +142,7 @@ static inline int32_t scale_rec(int64_t num, rec_t r, int up) { return (int32_t)
     int j0 = (a_->y + 7) >> 4, j1 = (b_->y + 7) >> 4, j2 = (c_->y + 7) >> 4; \
     if(j2 <= (YMIN) || j0 >= (YMAX) || j0 == j2) return; \
     r_ntri++; \
-    int32_t sl_ = (((c_->x - a_->x) << 12) / (c_->y - a_->y)) << 4; \
+    int32_t sl_ = slope(c_->x - a_->x, c_->y - a_->y); \
     int right_ = (int64_t)(b_->x - a_->x) * (c_->y - a_->y) > (int64_t)(c_->x - a_->x) * (b_->y - a_->y); \
     int ys_ = j0 < (YMIN) ? (YMIN) : j0; \
     int32_t xl_ = (a_->x << 12) + (int32_t)(((int64_t)sl_ * (ys_ * 16 + 8 - a_->y)) >> 4); \
@@ -130,7 +152,7 @@ static inline int32_t scale_rec(int64_t num, rec_t r, int up) { return (int32_t)
         if(y0_ < (YMIN)) y0_ = (YMIN); \
         if(y1_ > (YMAX)) y1_ = (YMAX); \
         if(y1_ <= y0_) continue; \
-        int32_t ss_ = (((q_->x - p_->x) << 12) / (q_->y - p_->y)) << 4; \
+        int32_t ss_ = slope(q_->x - p_->x, q_->y - p_->y); \
         int32_t xs_ = (p_->x << 12) + (int32_t)(((int64_t)ss_ * (y0_ * 16 + 8 - p_->y)) >> 4); \
         for(int y = y0_; y < y1_; y++, xl_ += sl_, xs_ += ss_) { \
             int i0 = ((right_ ? xl_ : xs_) + 32767) >> 16, i1 = ((right_ ? xs_ : xl_) + 32767) >> 16; \
@@ -161,6 +183,43 @@ static inline plane_t plane(const p2_t *a, int32_t y10, int32_t y20, int32_t x10
     return p;
 }
 
+/* A textured line. p packs both coordinates: v in the high half, u in the low one, each with `bits`
+ * whole bits and the rest of 16 for the fraction. The light changes every 4 pixels, and pixels go to
+ * memory two by two (this cache does not load lines for writes: every store is a bus access). */
+static inline void tex_span(uint16_t *d, int n, uint32_t p, uint32_t dp, int32_t lv, int32_t ls, const uint8_t *tex, const uint16_t *lut, const int bits)
+{
+    const uint32_t um = (1u << bits) - 1, vm = um << bits;
+    const uint16_t *l;
+#define TEXEL(x) l[tex[(((x) >> (32 - 2 * bits)) & vm) | (((x) >> (16 - bits)) & um)]]
+#define LIGHT() (l = (const uint16_t *)((const uint8_t *)lut + ((lv >> 11) & 0x3E0)))
+    LIGHT();
+    if((uintptr_t)d & 2) { *d++ = TEXEL(p); p += dp; n--; }
+    ls <<= 2;
+    for(; n >= 4; n -= 4) {
+        LIGHT();
+        uint32_t a = TEXEL(p); p += dp;
+        a |= (uint32_t)TEXEL(p) << 16; p += dp;
+        uint32_t b = TEXEL(p); p += dp;
+        b |= (uint32_t)TEXEL(p) << 16; p += dp;
+        ((uint32_t *)d)[0] = a; ((uint32_t *)d)[1] = b;
+        d += 4; lv += ls;
+    }
+    if(n > 0) {
+        LIGHT();
+        do { *d++ = TEXEL(p); p += dp; } while(--n > 0);
+    }
+}
+
+/* a line of one colour whose light changes: 4 pixels at a time */
+static void light_span(uint16_t *d, int n, int32_t lv, int32_t ls, const uint16_t *lut)
+{
+#define SHADE() lut[((lv < 0 ? 0 : lv > LMAX ? LMAX : lv) >> 12) & 0x1F0]
+    if((uintptr_t)d & 2) { *d++ = SHADE(); n--; }
+    ls <<= 2;
+    for(; n >= 4; n -= 4, d += 4, lv += ls) { uint32_t k = SHADE(); k |= k << 16; ((uint32_t *)d)[0] = k; ((uint32_t *)d)[1] = k; }
+    for(uint32_t k = SHADE(); n > 0; n--) *d++ = (uint16_t)k;
+}
+
 static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *tex, int bits, const uint16_t *lut)
 {
     int32_t x10 = b->s.x - a->s.x, y10 = b->s.y - a->s.y, x20 = c->s.x - a->s.x, y20 = c->s.y - a->s.y;
@@ -180,7 +239,8 @@ static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_
     plane_t l = plane(&a->s, y10, y20, x10, x20, a->l, b->l, c->l, r);
     if(tex) {
         plane_t u = plane(&a->s, y10, y20, x10, x20, a->u, b->u, c->u, r), v = plane(&a->s, y10, y20, x10, x20, a->v, b->v, c->v, r);
-        uint32_t mask = (1u << bits) - 1, vsh = 16 - bits, vmask = mask << bits;
+        int up = 16 - bits;
+        uint32_t dp = (((uint32_t)v.dx << up) & 0xFFFF0000) + (uint32_t)((int32_t)((uint32_t)u.dx << up) >> 16);
         SCAN(&a->s, &b->s, &c->s, 0, RH, 0, RW, {
             int n = i1 - i0;
             uint16_t *d = rcv + y * RW + i0;
@@ -190,10 +250,10 @@ static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_
                 ls = n > 1 ? (le - lv) / (n - 1) : 0;
             }
             uint32_t uu = (uint32_t)u.v0 + (uint32_t)u.dx * i0 + (uint32_t)u.dy * y, vv = (uint32_t)v.v0 + (uint32_t)v.dx * i0 + (uint32_t)v.dy * y;
-            do {
-                *d++ = lut[((lv >> 12) & 0x1F0) | tex[((vv >> vsh) & vmask) | ((uu >> 16) & mask)]];
-                uu += u.dx; vv += v.dx; lv += ls;
-            } while(--n);
+            uint32_t p = ((vv << up) & 0xFFFF0000) | (uu << up) >> 16;
+            if(bits == 6) tex_span(d, n, p, dp, lv, ls, tex, lut, 6);
+            else if(bits == 5) tex_span(d, n, p, dp, lv, ls, tex, lut, 5);
+            else tex_span(d, n, p, dp, lv, ls, tex, lut, 4);
         });
     } else {
         SCAN(&a->s, &b->s, &c->s, 0, RH, 0, RW, {
@@ -203,7 +263,7 @@ static void tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_
             if((uint32_t)lv > LMAX) lv = lv < 0 ? 0 : LMAX;
             if((uint32_t)le > LMAX) le = le < 0 ? 0 : LMAX;
             if(((lv ^ le) >> 16) == 0) { uint32_t k = lut[(lv >> 12) & 0x1F0]; span(d, n, k | k << 16); }
-            else { int32_t ls = n > 1 ? (le - lv) / (n - 1) : 0; do { *d++ = lut[(lv >> 12) & 0x1F0]; lv += ls; } while(--n); }
+            else { light_span(d, n, lv, l.dx, lut); }
         });
     }
 }
@@ -313,4 +373,15 @@ void r_ztri(const p3_t *a, const p3_t *b, const p3_t *c, int la, int lb, int lc,
             if(k < *zb) { *zb = (uint16_t)k; k = lv >> 16; *d = lut[k < 0 ? 0 : k > 31 ? 31 : k]; }
         }
     });
+}
+
+/* n bytes, a multiple of 32, both aligned on 4: eight registers at a time (newlib's memcpy moves one) */
+void r_copy(void *d, const void *s, int n)
+{
+#ifdef __arm__
+    __asm__ volatile("1: ldmia %1!, {r3-r9, r12}\n   subs %2, %2, #32\n   stmia %0!, {r3-r9, r12}\n   bgt 1b"
+                     : "+r"(d), "+r"(s), "+r"(n) : : "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r12", "cc", "memory");
+#else
+    memcpy(d, s, n);
+#endif
 }

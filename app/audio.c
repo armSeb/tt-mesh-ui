@@ -328,7 +328,7 @@ static void chime(int16_t *buf)       /* new message: two short rising notes (B5
 
 static xmp_context ctx;
 static void *mod_mem;
-static int loaded, demo;
+static int loaded, demo, game;
 
 static int load_module(const char *path)
 {
@@ -371,9 +371,10 @@ void audio_main(void)
         if(audio->cmd_seq != seen_seq) {
             seen_seq = audio->cmd_seq;
             int cmd = audio->cmd;
-            if(cmd == ACMD_PLAY || cmd == ACMD_STOP || cmd == ACMD_DEMO) {
+            if(cmd == ACMD_PLAY || cmd == ACMD_STOP || cmd == ACMD_DEMO || cmd == ACMD_GAME) {
                 unload_module();
-                demo = 0;
+                if(game) snd_close();
+                demo = game = 0;
                 audio->state = AUD_IDLE;
                 audio->title[0] = 0; audio->type[0] = 0;
                 if(cmd == ACMD_STOP) dsp_close();
@@ -398,16 +399,21 @@ void audio_main(void)
                     demo = 1;
                     audio->state = AUD_PLAYING;
                 }
+            } else if(cmd == ACMD_GAME) {
+                /* Tux Racer: music and effects from tuxracer.dat, driven by audio->game */
+                if(dsp_open() < 0) audio->state = AUD_ERROR;
+                else if(snd_open(audio->rate) < 0) dsp_close();
+                else { game = 1; audio->game.ready = 1; }
             } else if(cmd == ACMD_PAUSE && loaded) {
                 audio->state = audio->state == AUD_PLAYING ? AUD_PAUSED : AUD_PLAYING;
             } else if(cmd == ACMD_NEXTPOS && loaded) {
                 xmp_next_position(ctx);
             } else if(cmd == ACMD_PREVPOS && loaded) {
                 xmp_prev_position(ctx);
-            } else if(cmd == ACMD_BEEP && !demo && !(loaded && audio->state == AUD_PLAYING)) {
+            } else if(cmd == ACMD_BEEP && !demo && !game && !(loaded && audio->state == AUD_PLAYING)) {
                 beep(buf);
                 if(!loaded) dsp_close();
-            } else if(cmd == ACMD_CHIME && !demo && !(loaded && audio->state == AUD_PLAYING)) {
+            } else if(cmd == ACMD_CHIME && !demo && !game && !(loaded && audio->state == AUD_PLAYING)) {
                 chime(buf);
                 if(!loaded) dsp_close();
             }
@@ -423,6 +429,11 @@ void audio_main(void)
             __asm__ volatile("" ::: "memory");
             audio->demo_stamp = tt_ms() + dsp_delay_ms();
             if(write_all(dsp_fd, buf, FRAMES * ch * 2) < 0) { demo = 0; audio->state = AUD_ERROR; }
+        } else if(game) {
+            int ch = audio->channels, n = FRAMES / 4;            /* short buffers: effects follow the picture */
+            snd_render(buf, n, &audio->game);
+            if(ch == 2) for(int i = n - 1; i >= 0; i--) buf[2 * i] = buf[2 * i + 1] = buf[i];
+            if(write_all(dsp_fd, buf, n * ch * 2) < 0) { snd_close(); game = 0; audio->state = AUD_ERROR; }
         } else if(loaded && audio->state == AUD_PLAYING) {
             int ch = audio->channels;
             int bytes = FRAMES * ch * 2;
@@ -437,7 +448,7 @@ void audio_main(void)
                 audio->state = AUD_ERROR;
             }
         } else {
-            if(!loaded && !demo && dsp_fd >= 0 && audio->state != AUD_LOADING) dsp_close();
+            if(!loaded && !demo && !game && dsp_fd >= 0 && audio->state != AUD_LOADING) dsp_close();
             tt_sleep_ms(20);
         }
     }
