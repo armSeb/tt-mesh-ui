@@ -2,6 +2,12 @@
 
 # Historique des versions
 
+## 1.6.1 — Tux Racer : bruitages à l'heure
+
+- Les bruits des harengs et des arbres arrivaient environ 0,7 s en retard : le pilote du son met 64 Ko en
+  file d'attente. Le jeu n'y garde plus qu'environ 8 Ko, soit un retard d'environ 0,14 s.
+- L'écran de pause affiche le temps par image de chaque étape (calcul, ciel, sol, Tux, copie).
+
 ## 1.6.0 — Tux Racer : cinq pistes, musique, plus fluide
 
 - Les cinq **pistes classiques** du jeu : Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River et Path of

@@ -46,7 +46,7 @@ static int32_t cxq, czq;                                /* cell size, Q16 metres
 
 static struct { vec_t pos, dir; int yaw, pitch, ready; float dist; vec_t plyr; } cam;
 static int32_t camx, camy, camd;                        /* Q8; d = -z */
-static uint32_t prof[4];                                /* sky, ground + items, Tux, copy: ms */
+static uint32_t prof[4], prof_other, prof_n;            /* sky, ground + items, Tux, copy, the rest: ms; pictures */
 
 /* ------------------------------------------------------------ tables */
 
@@ -655,7 +655,7 @@ static int button_at(int x, int y)
 
 static void draw_hud(void)
 {
-    char s[64], t[24];
+    char s[96], t[24];
     if(state == G_RACE || state == G_END) {
         fmt_time(t, sizeof(t), tux.time);
         if(state == G_RACE) text(&tt_font_20, RW / 2, 4, 1, t, c_white);
@@ -695,6 +695,12 @@ static void draw_hud(void)
         text(&tt_font_32, RW / 2, RH / 2 - 76, 1, TR("Pause", "Paused"), c_white);
         button(0, TR("Continuer", "Resume"));
         button(1, TR("Autres pistes", "Other courses"));
+        if(prof_n) {                                     /* where the time goes, since the game started */
+#define MS(v) (int)(((v) + prof_n / 2) / prof_n)
+            snprintf(s, sizeof(s), TR("ms : calcul %d, ciel %d, sol %d, Tux %d, copie %d", "ms: physics %d, sky %d, ground %d, Tux %d, copy %d"),
+                     MS(prof_other), MS(prof[0]), MS(prof[1]), MS(prof[2]), MS(prof[3]));
+            text(&tt_font_12, RW / 2, RH - 18, 1, s, c_dim);
+        }
     } else if(state == G_END) {
         r_shade(0, 0, RW, RH);
         fmt_time(t, sizeof(t), tux.time);
@@ -819,11 +825,11 @@ int etr_run(void)
     snprintf(msg, sizeof(msg), "etr: ready in %u ms\n", (unsigned)(tt_ms() - t0));
     tt_puts(msg);
     restart();
-    memset(prof, 0, sizeof(prof));
+    memset(prof, 0, sizeof(prof)); prof_other = prof_n = 0;
     state = G_MENU;
     sound_on();
-    int was = demo_touch_xy(&x, &y), total = 0, n = 0, busy = 0, redraw = 1, saved = 1;
-    uint32_t last = tt_ms(), fps0 = last, poll = 0, other = 0;
+    int was = demo_touch_xy(&x, &y), n = 0, busy = 0, redraw = 1, saved = 1;
+    uint32_t last = tt_ms(), fps0 = last, poll = 0;
     for(int quit = 0; !quit;) {
         uint32_t now = tt_ms();
         float dt = (now - last) * 0.001f;
@@ -872,16 +878,16 @@ int etr_run(void)
         sound_step();
         if(redraw) {
             uint32_t a = tt_ms();
-            other += a - now;
+            prof_other += a - now;
             draw_world();
             uint32_t b = tt_ms();
             draw_hud();
             uint32_t c = tt_ms();
             blit(fb, stride, bpp);
-            prof[3] += tt_ms() - c; other += c - b;
+            prof[3] += tt_ms() - c; prof_other += c - b;
             redraw = 0;
             if(!saved) { saved = 1; hw_settings_save(); last = tt_ms(); }       /* results are on screen */
-            if(state == G_RACE) { n++; total++; busy += tt_ms() - now; }
+            if(state == G_RACE) { n++; prof_n++; busy += tt_ms() - now; }
         }
         if(now - poll > 100) { gps_poll(); mc_poll(); lv_display_trigger_activity(NULL); poll = now; }
         if(now - fps0 >= 1000) { if(n) { fps = n * 1000 / (now - fps0); frame_ms = busy / n; } n = busy = 0; fps0 = now; }
@@ -889,7 +895,7 @@ int etr_run(void)
         if(state != G_RACE) tt_sleep_ms(20);
         else if(spent < 16) tt_sleep_ms(16 - spent);
     }
-    report(total, other);
+    report(prof_n, prof_other);
     sound_off();
     hw_settings_save();                                  /* the sound switch; nothing is written without a change */
     game_free();

@@ -23,6 +23,8 @@
 #define SNDCTL_DSP_SETFMT    0xC0045005
 #define SNDCTL_DSP_CHANNELS  0xC0045006
 #define SNDCTL_DSP_GETODELAY 0x80045017
+#define SNDCTL_DSP_RESET     0x00005000
+#define SNDCTL_DSP_GETOSPACE 0x8010500C
 /* CoolSound native, /dev/sound: _IOW('S', 5, unsigned int), value passed directly */
 #define COOLSOUND_SET_VOLUME 0x40045305
 
@@ -265,6 +267,21 @@ static uint32_t dsp_delay_ms(void)
     return (uint32_t)bytes * 1000 / (audio->rate * audio->channels * 2);
 }
 
+/* The driver queues 64 KB, 0.74 s of sound: fine for music, too late for a game's effects. This keeps
+ * about 8 KB (90 ms) in the queue. The queue is a ring that goes on turning when it is empty: once the
+ * player has overtaken the writer (it then looks nearly full), start again from silence. */
+#define GAME_QUEUE 8192
+static int game_wait(void)                              /* 1: write now */
+{
+    int i[4];                                           /* fragments, their number, their size, free bytes */
+    if(tt_ioctl(dsp_fd, SNDCTL_DSP_GETOSPACE, (long)i) < 0) return 1;       /* the write waits by itself */
+    int queued = i[1] * i[2] - 1 - i[3];
+    if(queued > i[1] * i[2] / 2) { tt_ioctl(dsp_fd, SNDCTL_DSP_RESET, 0); return 1; }
+    if(queued < GAME_QUEUE) return 1;
+    tt_sleep_ms(5);
+    return 0;
+}
+
 static int write_all(int fd, const void *buf, int len)
 {
     const char *p = buf;
@@ -403,7 +420,7 @@ void audio_main(void)
                 /* Tux Racer: music and effects from tuxracer.dat, driven by audio->game */
                 if(dsp_open() < 0) audio->state = AUD_ERROR;
                 else if(snd_open(audio->rate) < 0) dsp_close();
-                else { game = 1; audio->game.ready = 1; }
+                else { tt_ioctl(dsp_fd, SNDCTL_DSP_RESET, 0); game = 1; audio->game.ready = 1; }
             } else if(cmd == ACMD_PAUSE && loaded) {
                 audio->state = audio->state == AUD_PLAYING ? AUD_PAUSED : AUD_PLAYING;
             } else if(cmd == ACMD_NEXTPOS && loaded) {
@@ -430,6 +447,7 @@ void audio_main(void)
             audio->demo_stamp = tt_ms() + dsp_delay_ms();
             if(write_all(dsp_fd, buf, FRAMES * ch * 2) < 0) { demo = 0; audio->state = AUD_ERROR; }
         } else if(game) {
+            if(!game_wait()) continue;
             int ch = audio->channels, n = FRAMES / 4;            /* short buffers: effects follow the picture */
             snd_render(buf, n, &audio->game);
             if(ch == 2) for(int i = n - 1; i >= 0; i--) buf[2 * i] = buf[2 * i + 1] = buf[i];

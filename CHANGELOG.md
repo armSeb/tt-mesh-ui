@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 1.6.1 — Tux Racer: sounds on time
+
+- The herring and tree sounds were heard about 0.7 s late: the sound driver queues 64 KB. The game now
+  keeps about 8 KB in that queue, which leaves around 0.14 s.
+- The pause screen shows the time per picture of each stage (physics, sky, ground, Tux, copy).
+
 ## 1.6.0 — Tux Racer: five courses, music, faster
 
 - The five **classic courses** of the game: Bunny Hill, Twisty Slope, Bumpy Ride, Frozen River and Path of
