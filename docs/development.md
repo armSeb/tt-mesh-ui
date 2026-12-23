@@ -134,7 +134,8 @@ ADPCM in blocks of 1024 bytes).
   once for the whole map; a street name is kept only inside its cell. Work folder `OUT.work`: a run
   started again resumes.
 - Sea: the coastline (land on the left) cuts a rectangle into faces; a face is sea when the nearest
-  coastline point has it on its right (land near a coastline cut by the extract border). Tiles of
+  coastline point has it on its right (land near a coastline cut by the extract border). A coastline
+  that stops inside the rectangle is carried on straight to its edge, or it would split nothing. Tiles of
   open sea are written at zmin and every 6 zooms only; the renderer draws a missing tile from its
   nearest ancestor (up to 6 zooms, without labels).
 - TTMAP format 1: 64-byte header (magic `TTMAP\1`, zmin, zmax, flags: bit 0 = sea outside the box,

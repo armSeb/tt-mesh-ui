@@ -137,7 +137,9 @@ IMA ADPCM mono 22050 Hz par blocs de 1024 octets).
   noms de lieux sont placés une fois pour toute la carte ; un nom de rue n'est gardé que dans sa
   cellule. Dossier de travail `SORTIE.work` : relancé, un calcul reprend.
 - Mer : la côte (terre à gauche) coupe un rectangle en faces ; une face est en mer quand le point de
-  côte le plus proche l'a à sa droite (terre près d'une côte coupée par le bord de l'extrait). Les
+  côte le plus proche l'a à sa droite (terre près d'une côte coupée par le bord de l'extrait). Une
+  côte qui s'arrête dans le rectangle est prolongée tout droit jusqu'à son bord, sinon elle ne
+  séparerait rien. Les
   tuiles de pleine mer ne sont écrites qu'au zmin et tous les 6 zooms ; le moteur dessine une tuile
   absente depuis son ancêtre le plus proche (jusqu'à 6 zooms, sans étiquettes).
 - Format TTMAP 1 : en-tête de 64 octets (magic `TTMAP\1`, zmin, zmax, drapeaux : bit 0 = mer hors de

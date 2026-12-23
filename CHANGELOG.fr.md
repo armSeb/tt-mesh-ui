@@ -2,6 +2,13 @@
 
 # Historique des versions
 
+## 1.6.5 — mer près de la fin d'un trait de côte
+
+- mkmap : un trait de côte qui s'arrête dans une tuile (coupé par la limite de l'extrait, par
+  exemple la France à la frontière espagnole) ne peint plus toute la tuile en mer (Biarritz / Bayonne
+  au z9) ni en terre : il est prolongé tout droit jusqu'au bord de la tuile. Il faut reconvertir la
+  carte pour en profiter.
+
 ## 1.6.4 — Tux Racer : un sol plus léger
 
 - Mesuré sur le XL avec la 1.6.3 : 49 ms par image, dont 30 pour le sol (20 en 1.6.2).

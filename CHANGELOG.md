@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 1.6.5 — sea near the end of a coastline
+
+- mkmap: a coastline that stops inside a tile (cut by the extract's border, e.g. France at the
+  Spanish border) no longer paints the whole tile as sea (Biarritz / Bayonne at z9) or as land: it
+  is carried on straight to the edge of the tile. Maps must be converted again to get the fix.
+
 ## 1.6.4 — Tux Racer: a lighter ground
 
 - Measured on the XL with 1.6.3: 49 ms per picture, 30 of them for the ground (20 in 1.6.2).
