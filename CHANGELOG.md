@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 1.6.3 — Tux Racer: solid peaks
+
+- Path of Daggers: peaks no longer look transparent. Far from the start, a rounding error in the length of the
+  course made the ground around the camera be drawn in the wrong order.
+- Peaks no longer appear and vanish in the distance: the ground is simplified only where it does not show.
+- Walls right beside the camera are no longer cut open, and the ground is complete when the view turns back up
+  the slope.
+- Tux is no longer cut by the steep ground he slides on.
+
 ## 1.6.2 — Tux Racer: a faster sky and ground
 
 - Measured on the XL with 1.6.1: 49 ms per picture, 35 of them for the sky (12) and the ground (23).

@@ -2,6 +2,15 @@
 
 # Historique des versions
 
+## 1.6.3 — Tux Racer : des pics bien pleins
+
+- Path of Daggers : les pics ne paraissent plus transparents. Loin du départ, une erreur d'arrondi sur la longueur
+  de la piste faisait dessiner dans le mauvais ordre le sol autour de la caméra.
+- Les pics n'apparaissent et ne disparaissent plus au loin : le sol n'est simplifié que là où cela ne se voit pas.
+- Les murs tout près de la caméra ne sont plus ouverts, et le sol est complet quand la vue se retourne vers le haut
+  de la pente.
+- Tux n'est plus coupé par le relief raide sur lequel il glisse.
+
 ## 1.6.2 — Tux Racer : ciel et sol plus rapides
 
 - Mesuré sur le XL avec la 1.6.1 : 49 ms par image, dont 35 pour le ciel (12) et le sol (23).

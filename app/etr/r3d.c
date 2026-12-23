@@ -294,41 +294,59 @@ static void tri_dark(const vtx_t *a, const vtx_t *b, const vtx_t *c, int strong)
     });
 }
 
-/* cut by the near plane: 0, 3 or 4 vertices in out, projected */
+/* distance to the planes a triangle is cut by: the near one, then 16 times the depth on each side (much more
+ * than the picture, but small enough numbers for the edges) */
+static inline int32_t side_of(const p3_t *p, int k)
+{
+    return k == 0 ? p->z - R_NEAR : k == 1 ? 16 * p->z - p->x : k == 2 ? 16 * p->z + p->x : k == 3 ? 16 * p->z - p->y : 16 * p->z + p->y;
+}
+
+/* 0 or 3 to 8 vertices in out, projected */
 static int clip(const vtx_t *a, const vtx_t *b, const vtx_t *c, vtx_t *out)
 {
-    const vtx_t *v[3] = { a, b, c };
-    int n = 0;
-    for(int i = 0; i < 3; i++) {
-        const vtx_t *p = v[i], *q = v[(i + 1) % 3];
-        if(p->p.z >= R_NEAR) out[n++] = *p;
-        if((p->p.z >= R_NEAR) != (q->p.z >= R_NEAR)) {
-            if(p->p.z > q->p.z) { const vtx_t *t = p; p = q; q = t; }      /* same cut from both sides of an edge */
-            int32_t f = ((R_NEAR - p->p.z) << 14) / (q->p.z - p->p.z);
-            vtx_t *o = &out[n++];
+    vtx_t tmp[9];
+    int n = 3;
+    out[0] = *a; out[1] = *b; out[2] = *c;
+    for(int k = 0; k < 5 && n; k++) {
+        int m = 0, cut = 0;
+        for(int i = 0; i < n; i++) cut |= side_of(&out[i].p, k) < 0;
+        if(!cut) continue;
+        memcpy(tmp, out, n * sizeof(*tmp));
+        for(int i = 0; i < n; i++) {
+            const vtx_t *p = &tmp[i], *q = &tmp[i + 1 < n ? i + 1 : 0];
+            int32_t dp = side_of(&p->p, k), dq = side_of(&q->p, k);
+            if(dp >= 0) out[m++] = *p;
+            if((dp >= 0) != (dq >= 0)) {
+                if(dp > dq) { const vtx_t *t = p; p = q; q = t; int32_t d = dp; dp = dq; dq = d; }      /* same cut from both sides of an edge */
+                int32_t f = (int32_t)(((int64_t)-dp << 14) / (dq - dp));
+                vtx_t *o = &out[m++];
 #define MIX(m) o->m = p->m + (int32_t)(((int64_t)(q->m - p->m) * f) >> 14)
-            MIX(p.x); MIX(p.y); MIX(u); MIX(v); MIX(l);
-            o->p.z = R_NEAR;
+                MIX(p.x); MIX(p.y); MIX(p.z); MIX(u); MIX(v); MIX(l);
+                if(o->p.z < R_NEAR) o->p.z = R_NEAR;
+            }
         }
+        n = m;
     }
     for(int i = 0; i < n; i++) r_project(&out[i].p, &out[i].s);
     return n;
 }
 
+static inline int far_out(const p2_t *s) { return s->x <= -LIM || s->x >= LIM || s->y <= -LIM || s->y >= LIM; }
+
 void r_tri_lit(const vtx_t *a, const vtx_t *b, const vtx_t *c, const uint8_t *tex, int bits, const uint16_t *lut)
 {
-    if(a->p.z >= R_NEAR && b->p.z >= R_NEAR && c->p.z >= R_NEAR) {
+    if(a->p.z >= R_NEAR && b->p.z >= R_NEAR && c->p.z >= R_NEAR && !far_out(&a->s) && !far_out(&b->s) && !far_out(&c->s)) {
         if(!offscreen(&a->s, &b->s, &c->s)) tri_lit(a, b, c, tex, bits, lut);
         return;
     }
-    vtx_t o[4];
+    vtx_t o[9];
     int n = clip(a, b, c, o);
     for(int i = 2; i < n; i++) if(!offscreen(&o[0].s, &o[i - 1].s, &o[i].s)) tri_lit(&o[0], &o[i - 1], &o[i], tex, bits, lut);
 }
 
 void r_tri_dark(const vtx_t *a, const vtx_t *b, const vtx_t *c, int strong)
 {
-    vtx_t o[4];
+    vtx_t o[9];
     int n = clip(a, b, c, o);
     for(int i = 2; i < n; i++) if(!offscreen(&o[0].s, &o[i - 1].s, &o[i].s)) tri_dark(&o[0], &o[i - 1], &o[i], strong);
 }

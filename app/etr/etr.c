@@ -32,6 +32,8 @@ extern int isqrt(uint32_t v);
 #define NX etr_course.nx
 #define NY etr_course.ny
 #define MAXCOL 128
+#define MAXROOT 512                                     /* NY / 4 */
+#define CUT_PIXELS 3                                    /* error of the ground on the picture */
 #define FOGS 32
 #define FAR 75                                          /* metres, end of the fog like the original */
 
@@ -174,6 +176,9 @@ static int game_init(int w, int h, int bgr)
     return 0;
 }
 
+static uint8_t *gerr[4];                                 /* error of every cell of levels 1-3, 1/16 m; never less than its parts */
+static int ground_errors(void);
+
 static int load_course(int i)
 {
     free(hq); hq = 0;
@@ -183,12 +188,13 @@ static int load_course(int i)
     int32_t k = (int32_t)(etr_course.scale / 255 * 128 * 65536);
     const uint8_t *e = etr_elev;
     for(int n = 0; n < NX * NY; n++) hq[n] = (int16_t)(((e[n] - 127) * k) >> 16);
-    return 0;
+    return ground_errors();
 }
 
 static void game_free(void)
 {
     course_free();
+    free(gerr[1]); gerr[1] = 0;
     free(hq); free(lut); free(spal); free(srow); free(srun); free(pv); r_free();
     hq = 0; lut = 0; spal = 0; srow = 0; srun = 0; pv = 0;
 }
@@ -284,92 +290,198 @@ static void draw_sky(const int16_t *cover)
 
 /* ------------------------------------------------------------ ground */
 
-static vtx_t vrow[2][MAXCOL];
 static int fog_of(int32_t z) { int f = z * (FOGS - 1) / (FAR * 256); return f < 0 ? 0 : f > FOGS - 1 ? FOGS - 1 : f; }
 
-/* the vertices of one line of the course, every `step` columns */
-static int load_row(vtx_t *o, int row, int step)
+/* The ground is made of cells of 8 columns x 4 lines, cut into four (4 x 2, 2 x 1) then two (1 x 1) where it
+ * is near, or where the bigger cell would be too far from the real surface: a peak stays whole at any distance.
+ * A vertex in the middle of an edge goes on the straight line when the other side of the edge is not cut, so
+ * the surface has no hole. Level 0 = 1 x 1 ... level 3 = 8 x 4. */
+static uint8_t cut_from[MAXROOT], cut_err[MAXROOT];      /* per 4 lines: levels always cut, error that cuts the others */
+static int cam_row, cam_col, cam_u, cam_v;               /* cell of the camera; the same in Q8 */
+static vtx_t vring[8][MAXCOL];
+static int16_t vtag[8][MAXCOL];                          /* line + 1 of what vring holds */
+static struct { int row; int32_t bx, by, bz, vv, base; } vline[8];
+
+static const uint8_t cstep[4] = { 1, 2, 4, 8 }, rstep[4] = { 1, 1, 2, 4 }, rshift[4] = { 0, 0, 1, 2 };
+static int err_w[4];                                     /* cells per line */
+
+static int ground_errors(void)
 {
-    const int32_t *m = r_cam;
-    int32_t z = (int32_t)(((int64_t)row * czq) >> 8) - camd;
-    int32_t bx = m[2] * z, by = m[5] * z, bz = m[8] * z, vv = (int32_t)(((int64_t)row * czq * 2731) >> 16);   /* texels, Q8: 64 for 6 m */
-    int32_t base = -(int32_t)(((int64_t)row * row_drop) >> 8) - camy, wide = RW * 1200 / RH;                  /* a little more than half the width, Q10 */
-    const int16_t *h = hq + row * NX;
-    const uint8_t *s = etr_surf + row * NX;
-    int n = 0;
-    for(int c = 0;; c += step) {
-        if(c > NX - 1) c = NX - 1;
-        int32_t wx = (c * cxq) >> 8, x = wx - camx, y = h[c] * 2 + base;
-        vtx_t *v = &o[n++];
-        int32_t px = (m[0] * x + m[1] * y + bx) >> 14, pz = (m[6] * x + m[7] * y + bz) >> 14, lim = (pz * wide) >> 11;
-        v->side = px > lim ? 1 : -px > lim ? -1 : 0;
-        v->p.x = px; v->p.z = pz;
-        v->p.y = (m[3] * x + m[4] * y + by) >> 14;
-        v->ok = 0;
-        v->u = (wx * 2731) >> 8; v->v = vv; v->l = (s[c] & 31) << 8;
-        if(c == NX - 1) return n;
+    int n[4] = { 0 };
+    for(int l = 1; l < 4; l++) n[l] = (err_w[l] = (NX - 2 + cstep[l]) >> l) * ((NY - 1) / rstep[l] + 1);
+    free(gerr[1]);
+    if(!(gerr[1] = calloc(n[1] + n[2] + n[3], 1))) return -1;
+    gerr[2] = gerr[1] + n[1]; gerr[3] = gerr[2] + n[2];
+    for(int l = 1; l < 4; l++) {
+        int rs = rstep[l], w = err_w[l];
+        for(int r = 0; r + rs < NY; r += rs)
+            for(int k = 0; k < w; k++) {
+                int c0 = k << l, c1 = c0 + cstep[l] < NX - 1 ? c0 + cstep[l] : NX - 1, wc = c1 - c0, max = 0;
+                const int16_t *a = hq + r * NX, *b = a + rs * NX;
+                for(int y = 0; y <= rs; y++) {
+                    /* along the line: from left to right, times rs * wc */
+                    int32_t v = (a[c0] * (rs - y) + b[c0] * y) * wc, dv = (a[c1] - a[c0]) * (rs - y) + (b[c1] - b[c0]) * y;
+                    const int16_t *h = a + y * NX + c0;
+                    for(int x = 0; x <= wc; x++, v += dv) { int e = h[x] * rs * wc - v; if(e < 0) e = -e; if(e > max) max = e; }
+                }
+                max = (max / (rs * wc) + 7) >> 3;
+                if(l > 1) {                              /* its parts */
+                    int pw = err_w[l - 1], prs = rstep[l - 1];
+                    for(int y = 0; y < rs; y += prs)
+                        for(int x = 0; x < 2 && 2 * k + x < pw; x++) { int e = gerr[l - 1][((r + y) >> rshift[l - 1]) * pw + 2 * k + x]; if(e > max) max = e; }
+                }
+                gerr[l][(r >> rshift[l]) * w + k] = max > 255 ? 255 : max;
+            }
+    }
+    return 0;
+}
+
+/* is the cell of level l at this place cut? yes outside the course: nothing there to join */
+static inline int is_cut(int l, int r, int c)
+{
+    if(r < 0 || r >= NY - 1 || c < 0 || c >= NX - 1) return 1;
+    return l >= cut_from[r >> 2] || gerr[l][(r >> rshift[l]) * err_w[l] + (c >> l)] > cut_err[r >> 2];
+}
+
+/* the line above a distance, and back (Q8 m); the course is long: no rounded cell size here */
+static inline int row_at(int32_t d) { return d < 0 ? 0 : (int)(((int64_t)d << 8) / czq); }
+static inline int32_t row_d(int r) { return (int32_t)(((int64_t)r * czq) >> 8); }
+
+static void ground_begin(void)
+{
+    int32_t cell = czq >> 8;
+    memset(vtag, 0, sizeof(vtag));
+    for(int i = 0; i < 8; i++) vline[i].row = -1;
+    cam_row = row_at(camd); cam_u = (int)((int64_t)camx * 65536 / cxq); cam_v = (int)((int64_t)camd * 65536 / czq); cam_col = cam_u >> 8;
+    for(int i = 0; i <= (NY - 1) >> 2; i++) {
+        int d = cam_row < i * 4 ? i * 4 - cam_row : cam_row > i * 4 + 3 ? cam_row - i * 4 - 3 : 0;
+        int m = d * cell >> 8, e = 254;
+        if(m < FAR - 4) e = (int)((uint32_t)(d * cell) * CUT_PIXELS / (14 * RH)) * FAR / (FAR - m);     /* pixels -> 1/16 m; less matters in the fog */
+        cut_from[i] = m < 6 ? 1 : m < 12 ? 2 : m < 24 ? 3 : 4;
+        cut_err[i] = e > 254 ? 254 : e;
     }
 }
 
+static inline vtx_t *vertex(int r, int c);
+static vtx_t *new_vertex(int r, int c)
+{
+    int k = r & 7;
+    vtx_t *o = &vring[k][c];
+    vtag[k][c] = r + 1;
+    o->ok = 0;
+    const int32_t *m = r_cam;
+    int32_t wide = RW * 1200 / RH;                       /* a little more than half the width, Q10 */
+    int h = c == NX - 1 || !(c & 7) ? 3 : !(c & 3) ? 2 : !(c & 1), v = !(r & 3) ? 3 : !(r & 1) ? 2 : 1, l = (h < v ? h : v) + 1;
+    const vtx_t *a = 0, *b = 0;
+    int wa = 1, wb = 1;
+    if(l < 4 && v >= l) {                                /* middle of an edge along the line */
+        if(!is_cut(l, r, c) || !is_cut(l, r - rstep[l], c)) {
+            int c0 = c >> l << l, c1 = c0 + cstep[l];
+            if(c1 > NX - 1) { c1 = NX - 1; wa = c1 - c; wb = c - c0; }
+            a = vertex(r, c0); b = vertex(r, c1);
+        }
+    } else if(l < 4 && h >= l) {                         /* of an edge down the slope */
+        if(!is_cut(l, r, c) || !is_cut(l, r, c - 1)) { int r0 = r >> rshift[l] << rshift[l]; a = vertex(r0, c); b = vertex(r0 + rstep[l], c); }
+    }
+    if(a) {
+#define BETWEEN(f) o->f = wa == wb ? (a->f + b->f) >> 1 : (a->f * wa + b->f * wb) / (wa + wb)
+        BETWEEN(p.x); BETWEEN(p.y); BETWEEN(p.z); BETWEEN(u); BETWEEN(v); BETWEEN(l);
+    } else {
+        if(vline[k].row != r) {
+            int32_t z = row_d(r) - camd;
+            vline[k].row = r;
+            vline[k].bx = m[2] * z; vline[k].by = m[5] * z; vline[k].bz = m[8] * z;
+            vline[k].vv = (int32_t)(((int64_t)r * czq * 2731) >> 16);               /* texels, Q8: 64 for 6 m */
+            vline[k].base = -(int32_t)(((int64_t)r * row_drop) >> 8) - camy;
+        }
+        int32_t wx = (c * cxq) >> 8, x = wx - camx, y = hq[r * NX + c] * 2 + vline[k].base;
+        o->p.x = (m[0] * x + m[1] * y + vline[k].bx) >> 14;
+        o->p.y = (m[3] * x + m[4] * y + vline[k].by) >> 14;
+        o->p.z = (m[6] * x + m[7] * y + vline[k].bz) >> 14;
+        o->u = (wx * 2731) >> 8; o->v = vline[k].vv; o->l = (etr_surf[r * NX + c] & 31) << 8;
+    }
+    int32_t lim = (o->p.z * wide) >> 11;
+    o->side = o->p.x > lim ? 1 : -o->p.x > lim ? -1 : 0;
+    return o;
+}
+
+static inline vtx_t *vertex(int r, int c) { return vtag[r & 7][c] == r + 1 ? &vring[r & 7][c] : new_vertex(r, c); }
 static inline void project(vtx_t *v) { if(!v->ok) { v->ok = 1; r_project(&v->p, &v->s); } }
+
+/* the vertices the ground has on a line, for the cells of this level and smaller */
+static int line_part(vtx_t **o, int n, int l, int r, int c)
+{
+    if(l && is_cut(l, r, c) && is_cut(l, r - rstep[l], c)) {
+        int half = cstep[l] >> 1;
+        n = line_part(o, n, l - 1, r, c);
+        return c + half < NX - 1 ? line_part(o, n, l - 1, r, c + half) : n;
+    }
+    o[n++] = vertex(r, c);
+    return n;
+}
+static int line_vertices(vtx_t **o, int r)
+{
+    int l = !(r & 3) ? 3 : !(r & 1) ? 2 : 1, n = 0;
+    for(int c = 0; c < NX - 1; c += cstep[l]) n = line_part(o, n, l, r, c);
+    o[n++] = vertex(r, NX - 1);
+    return n;
+}
 
 /* Where the ground surely hides the sky. Below a line of the course, down to the bottom of the picture,
  * there is ground everywhere as long as the sides of the course stay outside: the surface has no hole.
- * lo, hi, cstep, rstep: the levels of draw_world. */
-static void find_cover(int16_t *cover, const int *lo, const int *hi, const uint8_t *cstep, const uint8_t *rstep)
+ * first, last: the lines draw_world draws. */
+static void find_cover(int16_t *cover, int first, int last)
 {
+    static vtx_t *v[MAXCOL];
     int nb = RW / 16;
     int32_t left = -1 << 30, right = 1 << 30;
     for(int i = 0; i < nb; i++) cover[i] = RH;
-    for(int lev = 0; lev < 4; lev++) {
-        if(hi[lev] <= lo[lev]) continue;
-        for(int r = lo[lev]; r <= hi[lev]; r += rstep[lev]) {
-            int whole = lev || r == lo[0], n;            /* the nearest lines hide little: only their ends */
-            vtx_t *v = vrow[0];
-            n = load_row(v, r, whole ? cstep[lev] : NX - 1);
-            vtx_t *a = &v[0], *b = &v[n - 1];
-            project(a); project(b);
-            int32_t l = a->side == -1 ? -1 << 30 : a->p.z >= R_NEAR ? a->s.x : 1 << 30;
-            int32_t e = b->side == 1 ? 1 << 30 : b->p.z >= R_NEAR ? b->s.x : -1 << 30;
-            if(l > left) left = l;
-            if(e < right) right = e;
-            if(right - left < 256) return;
-            if(!whole) continue;
-            for(int i = 0; i < n; i++) project(&v[i]);
-            if(!lev) {                                   /* the ground must start below the picture */
-                for(int i = 0; i < n; i++) if(!v[i].side && v[i].p.z >= R_NEAR && v[i].s.y < RH << 4) return;
-                continue;
-            }
-            int16_t len[32], low[32];
-            memset(len, 0, sizeof(len)); memset(low, 0, sizeof(low));
-            int ok = 1;
-            for(int i = 0; i < n - 1 && ok; i++) {
-                const vtx_t *p = &v[i], *q = p + 1;
-                if((p->side && p->side == q->side) || p->p.z < R_NEAR || q->p.z < R_NEAR) continue;
-                int32_t x0 = p->s.x, x1 = q->s.x;
-                if(x1 <= x0) { ok = 0; break; }          /* folded */
-                int y = (p->s.y > q->s.y ? p->s.y : q->s.y) + 31;
-                if(x0 < 0) x0 = 0;
-                if(x1 > nb * 256) x1 = nb * 256;
-                for(int k = x0 >> 8; k < nb && k * 256 < x1; k++) {
-                    int from = x0 > k * 256 ? x0 : k * 256, to = x1 < k * 256 + 256 ? x1 : k * 256 + 256;
-                    len[k] += to - from;
-                    y = y < 0 ? 0 : y > RH << 4 ? RH << 4 : y;
-                    if(y > low[k]) low[k] = y;
-                }
-            }
-            if(!ok) continue;
-            for(int k = 0; k < nb; k++)
-                if(len[k] == 256 && left <= k * 256 && right >= k * 256 + 256 && low[k] >> 4 < cover[k]) cover[k] = low[k] >> 4;
+    for(int r = first; r <= last; r += r >= NY - 1 ? 1 : (r & 3) || cut_from[r >> 2] < 3 ? 1 : cut_from[r >> 2] < 4 ? 2 : 4) {
+        int near = r < cam_row + 9;                      /* the nearest lines hide little: only their ends */
+        vtx_t *a = vertex(r, 0), *b = vertex(r, NX - 1);
+        project(a); project(b);
+        int32_t l = a->side == -1 ? -1 << 30 : a->p.z >= R_NEAR ? a->s.x : 1 << 30;
+        int32_t e = b->side == 1 ? 1 << 30 : b->p.z >= R_NEAR ? b->s.x : -1 << 30;
+        if(l > left) left = l;
+        if(e < right) right = e;
+        if(right - left < 256) return;
+        if(near && r != first) continue;
+        int n = line_vertices(v, r);
+        for(int i = 0; i < n; i++) project(v[i]);
+        if(near) {                                       /* the ground must start below the picture */
+            for(int i = 0; i < n; i++) if(!v[i]->side && v[i]->p.z >= R_NEAR && v[i]->s.y < RH << 4) return;
+            continue;
         }
+        int16_t len[32], low[32];
+        memset(len, 0, sizeof(len)); memset(low, 0, sizeof(low));
+        int ok = 1;
+        for(int i = 0; i < n - 1 && ok; i++) {
+            const vtx_t *p = v[i], *q = v[i + 1];
+            if((p->side && p->side == q->side) || p->p.z < R_NEAR || q->p.z < R_NEAR) continue;
+            int32_t x0 = p->s.x, x1 = q->s.x;
+            if(x1 <= x0) { ok = 0; break; }              /* folded */
+            int y = (p->s.y > q->s.y ? p->s.y : q->s.y) + 31;
+            if(x0 < 0) x0 = 0;
+            if(x1 > nb * 256) x1 = nb * 256;
+            for(int k = x0 >> 8; k < nb && k * 256 < x1; k++) {
+                int from = x0 > k * 256 ? x0 : k * 256, to = x1 < k * 256 + 256 ? x1 : k * 256 + 256;
+                len[k] += to - from;
+                y = y < 0 ? 0 : y > RH << 4 ? RH << 4 : y;
+                if(y > low[k]) low[k] = y;
+            }
+        }
+        if(!ok) continue;
+        for(int k = 0; k < nb; k++)
+            if(len[k] == 256 && left <= k * 256 && right >= k * 256 + 256 && low[k] >> 4 < cover[k]) cover[k] = low[k] >> 4;
     }
 }
 
 static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
 
-static void draw_cell(vtx_t *f, vtx_t *n, int row, int rstep, int i, int c0, int c1)
+static void draw_cell(int lev, int row, int c0)
 {
-    vtx_t *a = &n[i], *b = &n[i + 1], *c = &f[i], *d = &f[i + 1];             /* a b near, c d far */
+    int rstep_ = rstep[lev], c1 = c0 + cstep[lev] < NX - 1 ? c0 + cstep[lev] : NX - 1;
+    vtx_t *a = vertex(row, c0), *b = vertex(row, c1), *c = vertex(row + rstep_, c0), *d = vertex(row + rstep_, c1);       /* c d down the slope */
     if(a->side && a->side == b->side && a->side == c->side && a->side == d->side) return;       /* beside the picture */
     if(a->p.z < R_NEAR && b->p.z < R_NEAR && c->p.z < R_NEAR && d->p.z < R_NEAR) return;
     project(a); project(b); project(c); project(d);
@@ -378,7 +490,7 @@ static void draw_cell(vtx_t *f, vtx_t *n, int row, int rstep, int i, int c0, int
         if((a->s.x < 0 && b->s.x < 0 && c->s.x < 0 && d->s.x < 0) || (a->s.x >= x1 && b->s.x >= x1 && c->s.x >= x1 && d->s.x >= x1) ||
            (a->s.y >= y1 && b->s.y >= y1 && c->s.y >= y1 && d->s.y >= y1)) return;
     }
-    const uint8_t *s0 = etr_surf + row * NX, *s1 = s0 + rstep * NX;
+    const uint8_t *s0 = etr_surf + row * NX, *s1 = s0 + rstep_ * NX;
     int ta = s0[c0] >> 5, tb = s0[c1] >> 5, tc = s1[c0] >> 5, td = s1[c1] >> 5;
     int32_t z = (a->p.z + d->p.z) >> 1;
     int fog = fog_of(z), bits = z < 9 * 256 ? 6 : z < 20 * 256 ? 5 : 4;
@@ -391,8 +503,48 @@ static void draw_cell(vtx_t *f, vtx_t *n, int row, int rstep, int i, int c0, int
         a = &t[0]; b = &t[1]; c = &t[2]; d = &t[3];
     }
 #define TRI(A, B, C, T) do { int k_ = (T); r_tri_lit(A, B, C, flat ? 0 : etr_tex + k_ * TEX_BYTES + off[bits], bits, lut[k_][fog]); } while(0)
-    if(((row / rstep + i) & 1) == 0) { TRI(a, b, d, major(ta, tb, td)); TRI(a, d, c, major(ta, td, tc)); }
-    else { TRI(a, b, c, major(ta, tb, tc)); TRI(b, d, c, major(tb, td, tc)); }
+    /* the triangle on the side of the camera hides the other one */
+    int u = (cam_u - c0 * 256) * rstep_, v = (cam_v - row * 256) * cstep[lev];
+    if((((row >> rshift[lev]) + (c0 >> lev)) & 1) == 0) {
+        if(u < v) { TRI(a, b, d, major(ta, tb, td)); TRI(a, d, c, major(ta, td, tc)); }
+        else      { TRI(a, d, c, major(ta, td, tc)); TRI(a, b, d, major(ta, tb, td)); }
+    } else {
+        if(u + v > 256 * rstep_ * cstep[lev]) { TRI(a, b, c, major(ta, tb, tc)); TRI(b, d, c, major(tb, td, tc)); }
+        else { TRI(b, d, c, major(tb, td, tc)); TRI(a, b, c, major(ta, tb, tc)); }
+    }
+}
+
+/* a cell and its parts, the farthest first */
+static void draw_ground(int l, int r, int c)
+{
+    if(!l || !is_cut(l, r, c)) { draw_cell(l, r, c); return; }
+    int hr = rstep[l] >> 1, hc = cstep[l] >> 1, c1 = c + 2 * hc < NX - 1 ? c + 2 * hc : NX - 1;
+    if(l > 1) {                                          /* surely beside the picture or behind? 4 m more for what the corners do not tell */
+        const vtx_t *v[4] = { vertex(r, c), vertex(r, c1), vertex(r + rstep[l], c), vertex(r + rstep[l], c1) };
+        int32_t wide = RW * 1200 / RH;
+        int in = 0, sd = 0;
+        for(int i = 0; i < 4 && !in; i++) {
+            int32_t z = v[i]->p.z + 1024, lim = (z * wide) >> 11;
+            int k = z < 0 ? 2 : v[i]->p.x > lim ? 1 : -v[i]->p.x > lim ? -1 : 0;
+            if(!k || (i && k != sd)) in = 1;
+            sd = k;
+        }
+        if(!in) return;
+    }
+    int right_first = cam_col < c + hc, up = cam_row >= r + hr;
+    for(int y = 0; y < (hr ? 2 : 1); y++) {
+        int rr = r + (y ^ up ^ 1) * hr;
+        for(int x = 0; x < 2; x++) { int cc = c + (x ^ right_first) * hc; if(cc < NX - 1) draw_ground(l - 1, rr, cc); }
+    }
+}
+
+/* cells of one level, side by side, from both ends to the column under the camera */
+static void draw_line(int l, int r)
+{
+    int n = err_w[l], k = cam_col >> l;
+    k = k < 0 ? 0 : k > n ? n : k;
+    for(int i = 0; i < k; i++) draw_ground(l, r, i << l);
+    for(int i = n - 1; i >= k; i--) draw_ground(l, r, i << l);
 }
 
 static inline int32_t item_d(const etr_item_t *it) { return (int32_t)((uint32_t)it->d * 41943u >> 14); }      /* cm -> Q8 m */
@@ -560,56 +712,88 @@ static void draw_tux(void)
 
 /* ------------------------------------------------------------- scene */
 
+/* nothing between the camera and Tux? */
+static int tux_in_view(void)
+{
+    vec_t d = v_sub(v_add(tux.pos, v3(0, 0.3f, 0)), cam.pos);
+    for(int i = 1; i < 7; i++) {
+        vec_t p = v_add(cam.pos, v_mul(d, i * 0.125f));
+        if(p.y < phys_y(p.x, p.z)) return 0;
+    }
+    return 1;
+}
+
+static int first_item(int32_t d)                         /* down the slope from d on, Q8 m */
+{
+    int a = 0, n = etr_nitems;
+    while(a < n) { int m = (a + n) / 2; if(item_d(&etr_items[m]) < d) a = m + 1; else n = m; }
+    return a;
+}
+
 static void draw_world(void)
 {
     r_ntri = 0;
     camx = (int32_t)(cam.pos.x * 256); camy = (int32_t)(cam.pos.y * 256); camd = (int32_t)(-cam.pos.z * 256);
     r_camera(cam.yaw, cam.pitch, 0);
-    uint32_t t0 = tt_ms();
+    uint32_t t0 = tt_ms(), tuxms = 0;
+    ground_begin();
 
-    int32_t cell = czq >> 8, dt = (int32_t)(-tux.pos.z * 256) - 160;        /* Tux goes with the line just before him */
-    int rc = camd / cell - 1, tux_row = dt / cell, r1 = rc + 9, r2 = (rc + 18) & ~1, r3 = (rc + 27) & ~3, last = rc + FAR * 256 / cell + 3;
-    if(rc < 0) rc = 0;
-    if(tux_row < rc) tux_row = rc;
+    /* how far the picture reaches down the slope and up: half of it is 46 degrees */
+    int cell = czq >> 8, k0 = r_cos(cam.yaw - 569), k1 = r_cos(cam.yaw + 569), down = k0 > k1 ? k0 : k1, up = k0 < k1 ? -k0 : -k1;
+    if(r_cos(cam.yaw) > 10531) down = 16384;             /* 50 degrees */
+    if(r_cos(cam.yaw) < -10531) up = 16384;
+    int first = cam_row - 1, last = cam_row + 2 + (down > 0 ? down * FAR / 64 / cell : 0), back = cam_row - 2 - (up > 0 ? up * FAR / 64 / cell : 0);
+    if(first < 0) first = 0;
     if(last > NY - 1) last = NY - 1;
     last &= ~3;                                          /* lines are multiples of the step: the ground does not swim */
-    int item = 0, n = etr_nitems;
-    { int a = 0; while(a < n) { int m = (a + n) / 2; if(item_d(&etr_items[m]) < camd + FAR * 256) a = m + 1; else n = m; } item = n - 1; }
-
-    static const uint8_t cstep[4] = { 1, 2, 4, 8 }, rstep[4] = { 1, 1, 2, 4 };
-    int hi[4] = { r1, r2, r3, last }, lo[4] = { rc, r1 - 1, r2 - 2, r3 - 4 };          /* levels overlap by one line: no holes */
-    int top_of[4] = { r1, r2, r3, last };
-    for(int lev = 0; lev < 4; lev++) {
-        if(hi[lev] > NY - 1) hi[lev] = lo[lev] + (NY - 1 - lo[lev]) / rstep[lev] * rstep[lev];
-        if(lo[lev] < 0) lo[lev] = 0;
-    }
+    back = back < 0 ? 0 : back & ~3;
     static int16_t cover[32];
-    find_cover(cover, lo, hi, cstep, rstep);
+    if(up > 0) for(int i = 0; i < 32; i++) cover[i] = RH;
+    else find_cover(cover, first, last);
     draw_sky(cover);
-    uint32_t t1 = tt_ms(), tuxms = 0;
+    uint32_t t1 = tt_ms();
 
-    for(int lev = 3; lev >= 0; lev--) {
-        int cs = cstep[lev], rs = rstep[lev], w = 0, top = hi[lev];
-        if(top <= lo[lev]) continue;
-        int nv = load_row(vrow[0], top, cs), cc = (int)((int64_t)camx * 256 / cxq) / cs;     /* column under the camera */
-        cc = cc < 0 ? 0 : cc > nv - 1 ? nv - 1 : cc;
-        for(int r = top - rs; r >= lo[lev]; r -= rs) {
-            vtx_t *f = vrow[w], *nr = vrow[w ^ 1];
-            w ^= 1;
-            load_row(nr, r, cs);
-            for(int i = 0; i < cc; i++) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
-            for(int i = nv - 2; i >= cc; i--) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
-            if(lev && r < top_of[lev - 1]) continue;         /* the overlap is redrawn: no items yet */
-            int32_t d0 = r * cell, d1 = (r + rs) * cell;
-            if(r < tux_row + 6) draw_tracks(d0, d1);
-            if(r <= tux_row && tux_row < r + rs) {
-                for(; item >= 0 && item_d(&etr_items[item]) > dt + 160; item--) draw_item(item);
-                uint32_t t = tt_ms();
-                draw_shadow(); draw_tux(); draw_spray();
-                tuxms = tt_ms() - t;
+    /* Tux goes with the line just before him, or after all the ground if none of it hides him: on a steep
+     * side the nearest cells would cut him */
+    int32_t near_t = (int32_t)(-tux.pos.z * 256), dt = near_t >= camd ? near_t - 160 : near_t + 160;
+    int clear = tux_in_view(), done = 0, tux_row = row_at(dt);
+    int32_t skip0 = dt < camd ? dt : camd, skip1 = dt < camd ? camd : dt;       /* items nearer than Tux: after him */
+#define TUX() do { uint32_t t_ = tt_ms(); draw_shadow(); draw_tux(); draw_spray(); tuxms = tt_ms() - t_; done = 1; } while(0)
+#define ITEM(i) do { int32_t d_ = item_d(&etr_items[i]); if(!clear || d_ < skip0 || d_ > skip1) draw_item(i); } while(0)
+
+    if(up > 0) {                                         /* what is up the slope, behind the camera */
+        int item = first_item(row_d(back));
+        for(int r = back, n; r < cam_row; r += n) {
+            n = !(r & 3) && cut_from[r >> 2] > 2 ? 4 : 1;
+            draw_line(n == 4 ? 3 : 1, r);
+            int32_t d1 = row_d(r + n);
+            if(r > tux_row - 6) draw_tracks(row_d(r), d1);
+            if(!clear && !done && dt < camd && dt < d1) {
+                for(; item < etr_nitems && item_d(&etr_items[item]) < dt; item++) draw_item(item);
+                TUX();
             }
-            for(; item >= 0 && item_d(&etr_items[item]) >= d0; item--) draw_item(item);
+            for(; item < etr_nitems && item_d(&etr_items[item]) < d1 && item_d(&etr_items[item]) < camd; item++) ITEM(item);
         }
+        first = cam_row;
+    }
+    int item = first_item(camd + FAR * 256) - 1;
+    for(int r = last; r > first;) {
+        int n = !(r & 3) && cut_from[(r >> 2) - 1] > 2 ? 4 : 1;
+        r -= n;
+        draw_line(n == 4 ? 3 : 1, r);
+        int32_t d0 = row_d(r);
+        if(r < tux_row + 6) draw_tracks(d0, row_d(r + n));
+        if(!clear && !done && dt >= camd && r <= tux_row) {
+            for(; item >= 0 && item_d(&etr_items[item]) > dt; item--) draw_item(item);
+            TUX();
+        }
+        for(; item >= 0 && item_d(&etr_items[item]) >= d0 && item_d(&etr_items[item]) >= camd; item--) ITEM(item);
+    }
+    if(!done) TUX();
+    if(clear) {
+        int a = first_item(skip0), b = first_item(skip1 + 1);
+        if(dt < camd) for(; a < b; a++) draw_item(a);
+        else while(--b >= a) draw_item(b);
     }
     uint32_t t2 = tt_ms();
     prof[0] += t1 - t0; prof[1] += t2 - t1 - tuxms; prof[2] += tuxms;

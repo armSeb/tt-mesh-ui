@@ -17,7 +17,7 @@ extern int r_bgr;                        /* framebuffer with red in the low bits
 extern int32_t r_cam[9];                 /* world -> camera, Q14 */
 extern int r_ntri;                       /* triangles drawn since the last r_begin */
 
-#define R_NEAR 128                       /* 0.5 m */
+#define R_NEAR 26                        /* 0.1 m, like the original: a wall beside the camera must not open */
 
 int  r_init(int w, int h, int bgr);
 void r_free(void);
