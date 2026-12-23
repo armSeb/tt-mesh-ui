@@ -11,6 +11,18 @@
   himself at low speed. The frame rate is always shown, and time per stage goes to the log.
 - No sound yet, and only one course.
 
+## 1.4.0 — MeshCore nodes on the map
+
+- The **Map shows the MeshCore repeaters, room servers, sensors and contacts** that advertise a
+  position, with an icon and colour per type and their name where there is room. Nodes too close to
+  each other are grouped under their number: touching it zooms in until they separate, or lists them
+  when they are at the same place.
+- Touching a node shows its distance, direction and last advert; touching that card opens its details.
+- New button: repeaters and contacts, repeaters only, or nothing (remembered, `map_mesh=`).
+- Node details: "Show on the map".
+- Map: a finger that trembles during a tap no longer moves it. Distances under 10 km use the decimal
+  comma in French.
+
 ## 1.3.0 — compressed maps
 
 - **Maps about a third smaller** (format 2): tiles compressed by blocks (xz) and street names stored
