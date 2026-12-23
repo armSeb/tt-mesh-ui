@@ -12,6 +12,7 @@ the TomTom slept): the app must fetch them by itself. --run S sets the run time.
 With --ahead, the radio's clock is 260 s ahead and refuses the TomTom's time.
 Answers the CLI ("get ble", "set ble on|off", patch 0002), logins, status and telemetry
 requests (the sensor wants the password "jardin").
+With --map LAT,LON, 40 more nodes with positions around that point (map views 51-56).
 """
 import hashlib, hmac, os, struct, sys, time, select, tty
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -40,6 +41,17 @@ CONTACTS = [(0x30, 1, 1, 'Alice', NOW - 300), (0x10, 2, 0, 'Relais Mont-de-Marsa
             (0x40, 1, 0xFF, 'Bob', NOW - 9000), (0x50, 3, 2, 'Salon Landes', NOW - 4000),
             (0x60, 2, 0xFF, 'Relais Dax', NOW - 200),        # no path: found by a path discovery
             (0x70, 4, 1, 'Capteur jardin', NOW - 1200)]
+if '--map' in sys.argv:
+    import random
+    rnd = random.Random(4)
+    la, lo = (float(v) for v in sys.argv[sys.argv.index('--map') + 1].split(','))
+    CONTACTS = [(0x10, 2, 0, 'Relais du Mont', NOW - 600, int(la * 1e6), int(lo * 1e6))]
+    KINDS = [(2, 'Relais'), (2, 'Répéteur solaire'), (1, 'Bob 📡'), (3, 'Salon'), (4, 'Capteur'), (1, 'Alice')]
+    for i in range(40):
+        typ, name = KINDS[i % len(KINDS)]
+        d = (0, 0) if i in (6, 7, 8) else (rnd.gauss(0.06, 0.07), rnd.gauss(0.02, 0.05))   # three at one place
+        CONTACTS.append((0x11 + i, typ, i % 4, '%s %d' % (name, i + 1), NOW - 300 * i * i,
+                         int((la + 0.03 + d[0]) * 1e6), int((lo + 0.03 + d[1]) * 1e6)))
 CHANNELS = {0: 'Public', 1: '#landes'}
 SECRET = {0: bytes(range(16)), 1: bytes(range(16, 32))}
 region = ''

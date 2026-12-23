@@ -67,6 +67,8 @@ DIO2 = RF switch, 1.8 V TCXO on DIO3, 3.3 V supply.
   the password in `/mnt/flash/tt-mesh-ui.logins`), then asks for the status (battery, uptime, noise
   floor, last signal, packets, airtime, duplicates) and the Cayenne LPP readings (voltage,
   temperature, humidity, pressure, position...). A guest only gets the basic readings.
+- Map: the nodes of the radio's contact list whose advert carries a position are shown on the Map. A
+  node that does not share its position, or that the radio did not keep as a contact, is not there.
 - Nothing else may write to UART0 (neither the kernel nor `/etc/rc`): see `patches/kernel/0002`.
 - Testing without a radio: `python3 tools/fake_radio.py &` then the simulator (see
   [development.md](development.md)).
