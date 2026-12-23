@@ -515,6 +515,13 @@ static void demo_cb(lv_event_t *e)
     demo_run();
 }
 
+static void etr_cb(lv_event_t *e)
+{
+    (void)e;
+    extern int etr_run(void);
+    etr_run();
+}
+
 static void tile(lv_obj_t *g, const char *icon, const char *name, uint32_t color, lv_event_cb_t cb, void *ud)
 {
     lv_obj_t *t = ui_plain(g);
@@ -547,6 +554,7 @@ static void build_grid(void)
     for(int i = 0; i < NAPPS; i++)
         tile(grid, apps[i]->icon, APP_NAME_OF(apps[i]), apps[i]->color, tile_cb, (void *)apps[i]);
     tile(grid, LV_SYMBOL_VIDEO, TR("Démo", "Demo"), 0x9d3ad8, demo_cb, 0);
+    tile(grid, "\xF0\x9F\x90\xA7", "Tux Racer", 0x2b8fd6, etr_cb, 0);
     if(hw_have_ttn()) tile(grid, ICON_PIN, "TomTom", 0x238636, nav_cb, 0);
 }
 

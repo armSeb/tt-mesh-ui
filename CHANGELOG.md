@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 1.5.0 — Extreme Tux Racer (trial)
+
+- **Tux Racer** tile: first trial of a port of [Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)
+  0.8.4, with its real Bunny Hill course, its textures, Tux and the original sliding physics. OpenGL is
+  replaced by a small software renderer (integers, ground simplified with the distance, same 75 m fog).
+- One finger: left or right to steer, top of the screen to load a jump, bottom to brake; Tux paddles by
+  himself at low speed. The frame rate is always shown, and time per stage goes to the log.
+- No sound yet, and only one course.
+
 ## 1.3.0 — compressed maps
 
 - **Maps about a third smaller** (format 2): tiles compressed by blocks (xz) and street names stored

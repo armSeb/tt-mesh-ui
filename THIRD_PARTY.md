@@ -22,6 +22,7 @@ see [LICENSE](LICENSE). The components below keep their own licences.
 | Font Awesome 5 Free | shipped with LVGL | font: OFL-1.1; icons: CC BY 4.0 | `app/fonts/tt_font_*.c` |
 | Noto Emoji (monochrome) | [google/fonts](https://github.com/google/fonts) | OFL-1.1 | `app/fonts/tt_font_emoji.c` |
 | Twemoji | [jdecked/twemoji](https://github.com/jdecked/twemoji) | graphics: CC BY 4.0 (© Twitter, Inc. and other contributors) | `app/fonts/tt_emoji_pack.c` |
+| Extreme Tux Racer (physics, Bunny Hill course, textures, sky, Tux model) | 0.8.4, [SourceForge](https://sourceforge.net/projects/extremetuxracer/), `etr-0.8.4.tar.xz` SHA-256 `fa3285cc…4773e5` | GPL-2.0-or-later (© 1999-2001 Jasmin F. Patry, © 2010-2024 The Extreme Tux Racer Team; Tux by Larry Ewing) | `app/etr/` (`etr_data.c` made by `tools/etr/mketr.py`) |
 
 Corresponding source: everything above is fetched at the pinned revisions by `scripts/fetch.sh`,
 and every change applied to it is in this repository (`patches/`, `config/`). glibc 2.3.2 itself is

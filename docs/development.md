@@ -26,6 +26,7 @@ app/                interface (static arm-none-eabi binary, newlib, home-made OA
   map_proc.c        tile rendering process (shared cache of 32 tiles)
   map/ttmap.c       vector renderer (integers, anti-aliased), the same as on the PC
   demo/             "MAILLAGE" demo: gfx.c (8-bit rendering), scenes.c, synth.c + song.h, demo.c
+  etr/              Extreme Tux Racer port: etr.c (game, scene), phys.c, r3d.c (renderer), etr_data.c
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            generated fonts (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           companion firmware patch (hardware UART)
@@ -94,6 +95,10 @@ Demo: `qemu-arm build/app/tt-mesh-ui --lang en --demo-shot fb.raw 100000` (pictu
 `tt-mesh-ui --demo-bench [320 240 60]` (ms per frame for each scene, on the device),
 `make -C tools/demo` then `DEMO_LANG=en tools/demo/preview video 320 240 25 > f.rgb` and
 `tools/demo/preview wav > m.raw` (video and music on a PC, to join with ffmpeg).
+
+Tux Racer: `qemu-arm build/app/tt-mesh-ui --lang en --etr-shot fb.raw 9000` (the race after 9 s, driven by
+an automatic pilot; 0 = start screen, -1 = pause, -2 = results), `tt-mesh-ui --etr-bench [480 272]` (ms per
+stage over a whole race, on the device). `tools/etr/mketr.py` converts a course from the original sources.
 
 ## On the device
 

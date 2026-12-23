@@ -2,6 +2,15 @@
 
 # Historique des versions
 
+## 1.5.0 — Extreme Tux Racer (essai)
+
+- Tuile **Tux Racer** : premier essai de portage d'[Extreme Tux Racer](https://sourceforge.net/projects/extremetuxracer/)
+  0.8.4, avec sa vraie piste Bunny Hill, ses textures, Tux et la physique de glisse d'origine. OpenGL est
+  remplacé par un petit moteur logiciel (en entiers, relief simplifié avec la distance, même brouillard à 75 m).
+- Au doigt : à gauche ou à droite pour tourner, en haut de l'écran pour charger un saut, en bas pour freiner ;
+  Tux rame tout seul à basse vitesse. Les images/s restent affichées, et le temps par étape va dans le journal.
+- Pas encore de son, et une seule piste.
+
 ## 1.3.0 — cartes compressées
 
 - **Cartes environ un tiers plus petites** (format 2) : tuiles compressées par blocs (xz) et noms de

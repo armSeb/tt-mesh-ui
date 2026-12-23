@@ -1,0 +1,839 @@
+/*
+ * etr.c - Extreme Tux Racer on the TomTom: one real course, Tux and the original physics (phys.c),
+ * drawn by a small software renderer (r3d.c) instead of OpenGL.
+ *
+ * Course, textures, trees and the Tux model come from Extreme Tux Racer 0.8.4 (etr_data.c), and the
+ * camera follows view.cpp. Copyright (C) 1999-2001 Jasmin F. Patry (Tuxracer), 2010-2024 Extreme Tux
+ * Racer Team; ported for tt-mesh-ui in December 2026. GPL-2.0-or-later.
+ *
+ * LVGL is paused, like during the demo. One finger drives: left and right to steer, bottom of the
+ * screen to brake, top to load a jump (it goes when the finger leaves the top).
+ */
+#include "r3d.h"
+#include "phys.h"
+#include "etr_data.h"
+#include "../tt_sys.h"
+#include "../gps.h"
+#include "../mc.h"
+#include "../ui_common.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+extern int demo_fb(uint8_t **mem, int *w, int *h, int *stride, int *bpp, int *bgr);
+extern int demo_touch_xy(int *x, int *y);
+extern void demo_touch_done(void);
+extern int iatan2(int y, int x);                       /* demo/gfx.c: 4096 = full turn */
+extern int isqrt(uint32_t v);
+
+#define NX etr_course.nx
+#define NY etr_course.ny
+#define MAXCOL 128
+#define FOGS 32
+#define FAR 75                                          /* metres, end of the fog like the original */
+
+static int16_t *hq;                                     /* heights, Q7 metres */
+static uint16_t (*lut)[FOGS][512];                      /* terrain, fog, light << 4 | colour */
+static uint16_t (*spal)[FOGS][64];                      /* sprites */
+static uint8_t (*sext)[2 * (64 + 32 + 16)];             /* opaque columns of the sprites' lines */
+static uint16_t skypal[128], matlut[4][32];
+static uint16_t c_white, c_black, c_yellow, c_dim, c_blue;
+static int32_t cxq, czq;                                /* cell size, Q16 metres */
+
+static struct { vec_t pos, dir; int yaw, pitch, ready; float dist; vec_t plyr; } cam;
+static int32_t camx, camy, camd;                        /* Q8; d = -z */
+static uint32_t prof[4];                                /* sky, ground + items, Tux, copy: ms */
+
+/* ------------------------------------------------------------ tables */
+
+/* the octahedron cut twice: 6, 18 and 66 vertices */
+typedef struct { int8_t n[3]; } sv_t;
+static float sph[66][3];
+static uint8_t face1[32][3], face2[128][3];
+static struct { int16_t p[3]; int8_t n[3]; } *pv;       /* vertices of every part, in its bone (Q12, Q7) */
+
+static int mid(int *nv, int a, int b)
+{
+    float m[3], l = 0;
+    for(int k = 0; k < 3; k++) { m[k] = sph[a][k] + sph[b][k]; l += m[k] * m[k]; }
+    l = 1 / sqrtf(l);
+    for(int k = 0; k < 3; k++) m[k] *= l;
+    for(int i = 0; i < *nv; i++) if(fabsf(sph[i][0] - m[0]) + fabsf(sph[i][1] - m[1]) + fabsf(sph[i][2] - m[2]) < 1e-3f) return i;
+    memcpy(sph[*nv], m, sizeof(m));
+    return (*nv)++;
+}
+
+static void subdivide(const uint8_t (*in)[3], int n, uint8_t (*out)[3], int *nv)
+{
+    for(int i = 0; i < n; i++) {
+        int a = in[i][0], b = in[i][1], c = in[i][2], ab = mid(nv, a, b), bc = mid(nv, b, c), ca = mid(nv, c, a);
+        uint8_t f[4][3] = { { a, ab, ca }, { ab, b, bc }, { ca, bc, c }, { ab, bc, ca } };
+        memcpy(out[4 * i], f, 12);
+    }
+}
+
+static int part_verts(int i) { return etr_parts[i].vis >= 10 ? 66 : 18; }
+
+static int build_tux(void)
+{
+    static const float oct[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    static const uint8_t face0[8][3] = { { 0, 2, 4 }, { 2, 1, 4 }, { 1, 3, 4 }, { 3, 0, 4 }, { 2, 0, 5 }, { 1, 2, 5 }, { 3, 1, 5 }, { 0, 3, 5 } };
+    int nv = 6, total = 0;
+    memcpy(sph, oct, sizeof(oct));
+    subdivide(face0, 8, face1, &nv);
+    subdivide(face1, 32, face2, &nv);
+    for(int i = 0; i < etr_nparts; i++) total += part_verts(i);
+    pv = malloc(total * sizeof(*pv));
+    if(!pv) return -1;
+    for(int i = 0, o = 0; i < etr_nparts; i++) {
+        const float *m = etr_parts[i].m;
+        /* normals: rows of the cofactor matrix (inverse transpose, times the determinant) */
+        vec_t c0 = v3(m[0], m[4], m[8]), c1 = v3(m[1], m[5], m[9]), c2 = v3(m[2], m[6], m[10]);
+        vec_t n0 = v_cross(c1, c2), n1 = v_cross(c2, c0), n2 = v_cross(c0, c1);
+        for(int v = 0; v < part_verts(i); v++, o++) {
+            const float *s = sph[v];
+            vec_t n = v_norm(v_add(v_add(v_mul(n0, s[0] * 1e3f), v_mul(n1, s[1] * 1e3f)), v_mul(n2, s[2] * 1e3f)));
+            for(int r = 0; r < 3; r++) pv[o].p[r] = (int16_t)((m[r * 4] * s[0] + m[r * 4 + 1] * s[1] + m[r * 4 + 2] * s[2] + m[r * 4 + 3]) * 4096);
+            pv[o].n[0] = (int8_t)(n.x * 127); pv[o].n[1] = (int8_t)(n.y * 127); pv[o].n[2] = (int8_t)(n.z * 127);
+        }
+    }
+    return 0;
+}
+
+/* light level 0..31 -> colour of the light in Q8 (env/tuxracer/sunny/light.lst: bluish ambient, warm sun) */
+static void light_rgb(int l, int *c)
+{
+    static const int amb[3] = { 115, 136, 192 }, sun[3] = { 333, 300, 333 };
+    for(int k = 0; k < 3; k++) { int v = amb[k] + sun[k] * l / 31; c[k] = v > 256 ? 256 : v; }
+}
+
+static int game_init(int w, int h, int bgr)
+{
+    hq = malloc(NX * NY * 2); lut = malloc(sizeof(*lut) * TR_KINDS); spal = malloc(sizeof(*spal) * IT_KINDS);
+    sext = malloc(sizeof(*sext) * IT_KINDS);
+    if(!hq || !lut || !spal || !sext || r_init(w, h, bgr) < 0 || build_tux() < 0) return -1;
+    phys_start();
+    cxq = (int32_t)(etr_course.w * 65536 / (NX - 1)); czq = (int32_t)(etr_course.l * 65536 / (NY - 1));
+    float drop = etr_course.l / NY * tanf(etr_course.angle * 3.14159265f / 180) * 128, k = etr_course.scale / 255 * 128;
+    for(int y = 0, i = 0; y < NY; y++)
+        for(int x = 0; x < NX; x++, i++) hq[i] = (int16_t)((etr_elev[i] - 127) * k - y * drop);
+
+    int lc[3];
+    for(int l = 0; l < 32; l++) {
+        light_rgb(l, lc);
+        for(int t = 0; t < TR_KINDS; t++)
+            for(int c = 0; c < 16; c++) {
+                const uint8_t *p = etr_tex_pal + (t * 16 + c) * 3;
+                int r = p[0] * lc[0] >> 8, g = p[1] * lc[1] >> 8, b = p[2] * lc[2] >> 8;
+                for(int f = 0; f < FOGS; f++)
+                    lut[t][f][l * 16 + c] = r_rgb(r + (255 - r) * f / (FOGS - 1), g + (255 - g) * f / (FOGS - 1), b + (255 - b) * f / (FOGS - 1));
+            }
+        for(int m = 0; m < 4; m++) {
+            int sp = m == 1 ? 90 : 40, hi = l > 20 ? (l - 20) * (l - 20) * sp / 121 : 0;      /* a little shine */
+            const uint8_t *p = etr_mats + m * 3;
+            matlut[m][l] = r_rgb((p[0] * lc[0] >> 8) + hi, (p[1] * lc[1] >> 8) + hi, (p[2] * lc[2] >> 8) + hi);
+        }
+    }
+    /* far ground without texture: colour 0 becomes the mean colour of the smallest texture, in the far fog levels */
+    for(int t = 0; t < TR_KINDS; t++) {
+        int s[3] = { 0, 0, 0 };
+        for(int i = 0; i < 256; i++) for(int c = 0; c < 3; c++) s[c] += etr_tex_pal[(t * 16 + etr_tex[t * TEX_BYTES + 5120 + i]) * 3 + c];
+        for(int f = FOGS / 2; f < FOGS; f++)
+            for(int l = 0; l < 32; l++) {
+                light_rgb(l, lc);
+                int c[3];
+                for(int j = 0; j < 3; j++) { c[j] = (s[j] >> 8) * lc[j] >> 8; c[j] += (255 - c[j]) * f / (FOGS - 1); }
+                lut[t][f][l * 16] = r_rgb(c[0], c[1], c[2]);
+            }
+    }
+    for(int s = 0; s < IT_KINDS; s++) {
+        for(int c = 0; c < 64; c++) {
+            const uint8_t *p = etr_spr_pal + (s * 64 + c) * 3;
+            for(int f = 0; f < FOGS; f++)
+                spal[s][f][c] = r_rgb(p[0] + (255 - p[0]) * f / (FOGS - 1), p[1] + (255 - p[1]) * f / (FOGS - 1), p[2] + (255 - p[2]) * f / (FOGS - 1));
+        }
+        const uint8_t *px = etr_spr + s * TEX_BYTES;
+        uint8_t *e = sext[s];
+        for(int size = 64; size >= 16; size >>= 1)
+            for(int y = 0; y < size; y++, px += size, e += 2) {
+                int a = 0, b = size;
+                while(a < size && !px[a]) a++;
+                while(b > a && !px[b - 1]) b--;
+                e[0] = a; e[1] = b;
+            }
+    }
+    for(int c = 0; c < 128; c++) skypal[c] = r_rgb(etr_sky_pal[c * 3], etr_sky_pal[c * 3 + 1], etr_sky_pal[c * 3 + 2]);
+    c_white = r_rgb(255, 255, 255); c_black = r_rgb(0, 0, 0); c_yellow = r_rgb(255, 214, 60); c_dim = r_rgb(190, 205, 225); c_blue = r_rgb(43, 122, 200);
+    return 0;
+}
+
+static void game_free(void)
+{
+    free(hq); free(lut); free(spal); free(sext); free(pv); r_free();
+    hq = 0; lut = 0; spal = 0; sext = 0; pv = 0;
+}
+
+/* ------------------------------------------------------------ camera */
+
+static void cam_reset(void) { cam.ready = 0; cam.dist = 4.0f; }
+
+/* view.cpp, FOLLOW: behind Tux along his course, turning with a little delay */
+static void cam_update(float dt)
+{
+    float speed = v_len(tux.vel), rad = (etr_course.angle - 10 + 20) * 3.14159265f / 180;
+    vec_t vp = v_norm(v3(tux.vel.x, 0, tux.vel.z));
+    if(vp.x == 0 && vp.z == 0) vp.z = -1;
+    if(tux.finished) cam.dist += 2 * dt;
+    vec_t p = v_add(tux.pos, v3(-vp.x * cam.dist * cosf(rad), cam.dist * sinf(rad), -vp.z * cam.dist * cosf(rad)));
+    float y = phys_y(p.x, p.z);
+    if(p.y < y + 1.5f) p.y = y + 1.5f;
+    if(cam.ready) {
+        float mult = (speed - 2) / 2.5f;
+        mult = mult < 0.01f ? 0.01f : mult > 1 ? 1 : mult;
+        float a = 1 - expf(-dt * mult / 0.06f);
+        if(a > 0.3f) a = 0.3f;
+        a = 1 - (1 - a) * (1 - a);                      /* the original does it twice */
+        vec_t v0 = v_norm(v_sub(cam.pos, cam.plyr)), v1 = v_norm(v_sub(p, tux.pos));
+        v1 = v_norm(v_add(v0, v_mul(v_sub(v1, v0), a)));
+        float hz = sqrtf(v1.x * v1.x + v1.z * v1.z);
+        if(v1.y > 0.6428f && hz > 0.01f) { float k = 0.766f / hz; v1 = v3(v1.x * k, 0.6428f, v1.z * k); }   /* 40 degrees at most */
+        p = v_add(tux.pos, v_mul(v1, cam.dist));
+    }
+    y = phys_y(p.x, p.z);
+    if(p.y < y + 0.6f) p.y = y + 0.6f;
+    /* looks 20 degrees above Tux */
+    vec_t d = v_sub(tux.pos, p);
+    float hz = sqrtf(d.x * d.x + d.z * d.z), pitch = atan2f(-d.y, hz) - 20 * 3.14159265f / 180;
+    cam.pos = p; cam.plyr = tux.pos; cam.ready = 1;
+    cam.yaw = (int)(atan2f(d.x, -d.z) * 651.8986f);
+    cam.pitch = (int)(pitch * 651.8986f);
+}
+
+/* --------------------------------------------------------------- sky */
+
+static void draw_sky(void)
+{
+    int focal = RH * 866 / 1000, cp = r_cos(cam.pitch), sp = r_sin(cam.pitch);
+    static int32_t gu[2][MAXCOL], gv[2][MAXCOL];
+    int nc = RW / 16 + 1;
+    for(int y = 0; y <= RH; y += 8) {
+        int32_t *u = gu[(y >> 3) & 1], *v = gv[(y >> 3) & 1], *pu = gu[!((y >> 3) & 1)], *pvv = gv[!((y >> 3) & 1)];
+        int cy = RH / 2 - y, fh = (focal * cp + cy * sp) >> 10, up = (cy * cp - focal * sp) >> 10;     /* Q4 */
+        int vmin = 1 << 30;
+        for(int c = 0; c < nc; c++) {
+            int cx = (c * 16 - RW / 2) * 16, az = iatan2(cx, fh);
+            if(az > 2048) az -= 4096;
+            u[c] = (384 << 16) + (cam.yaw + az) * 22119;                       /* 768 columns for 200 degrees */
+            v[c] = (80 << 16) - (int32_t)(((int64_t)up * (160 << 16)) / isqrt(cx * cx + fh * fh));
+            if(v[c] < vmin) vmin = v[c];
+        }
+        if(!y) continue;
+        int white = 1;
+        for(int c = 0; c < nc; c++) if(pvv[c] < 160 << 16) white = 0;
+        for(int j = 0; j < 8; j++) {
+            uint16_t *d = rcv + (y - 8 + j) * RW;
+            if(white) { r_hline(y - 8 + j, 0, RW, c_white); continue; }
+            for(int c = 0; c < nc - 1; c++) {
+                int32_t u0 = pu[c] + (u[c] - pu[c]) / 8 * j, u1 = pu[c + 1] + (u[c + 1] - pu[c + 1]) / 8 * j;
+                int32_t v0 = pvv[c] + (v[c] - pvv[c]) / 8 * j, v1 = pvv[c + 1] + (v[c + 1] - pvv[c + 1]) / 8 * j;
+                int32_t du = (u1 - u0) >> 4, sv = (v0 + v1) >> 17;
+                const uint8_t *s = etr_sky + (sv < 0 ? 0 : sv > SKY_H - 1 ? SKY_H - 1 : sv) * SKY_W;
+                if(u0 < 0 || u1 < 0 || u0 >= SKY_W << 16 || u1 >= SKY_W << 16) {
+                    for(int i = 0; i < 16; i++, u0 += du) { int k = u0 >> 16; *d++ = skypal[s[k < 0 ? 0 : k > SKY_W - 1 ? SKY_W - 1 : k]]; }
+                } else for(int i = 0; i < 16; i++, u0 += du) *d++ = skypal[s[u0 >> 16]];
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------ ground */
+
+static vtx_t vrow[2][MAXCOL];
+static int fog_of(int32_t z) { int f = z * (FOGS - 1) / (FAR * 256); return f < 0 ? 0 : f > FOGS - 1 ? FOGS - 1 : f; }
+
+/* the vertices of one line of the course, every `step` columns */
+static int load_row(vtx_t *o, int row, int step)
+{
+    const int32_t *m = r_cam;
+    int32_t z = (int32_t)(((int64_t)row * czq) >> 8) - camd;
+    int32_t bx = m[2] * z, by = m[5] * z, bz = m[8] * z, vv = (int32_t)(((int64_t)row * czq * 2731) >> 16);   /* texels, Q8: 64 for 6 m */
+    const int16_t *h = hq + row * NX;
+    const uint8_t *s = etr_surf + row * NX;
+    int n = 0;
+    for(int c = 0;; c += step) {
+        if(c > NX - 1) c = NX - 1;
+        int32_t wx = (c * cxq) >> 8, x = wx - camx, y = h[c] * 2 - camy;
+        vtx_t *v = &o[n++];
+        v->p.x = (m[0] * x + m[1] * y + bx) >> 14;
+        v->p.y = (m[3] * x + m[4] * y + by) >> 14;
+        v->p.z = (m[6] * x + m[7] * y + bz) >> 14;
+        r_project(&v->p, &v->s);
+        v->u = (wx * 2731) >> 8; v->v = vv; v->l = (s[c] & 31) << 8;
+        if(c == NX - 1) return n;
+    }
+}
+
+static inline int major(int a, int b, int c) { return a == b || a == c ? a : b == c ? b : a; }
+
+static void draw_cell(const vtx_t *f, const vtx_t *n, int row, int rstep, int i, int c0, int c1)
+{
+    const vtx_t *a = &n[i], *b = &n[i + 1], *c = &f[i], *d = &f[i + 1];       /* a b near, c d far */
+    if(a->p.z < R_NEAR && b->p.z < R_NEAR && c->p.z < R_NEAR && d->p.z < R_NEAR) return;
+    if(a->p.z >= R_NEAR && b->p.z >= R_NEAR && c->p.z >= R_NEAR && d->p.z >= R_NEAR) {
+        int x1 = RW << 4, y1 = RH << 4;
+        if((a->s.x < 0 && b->s.x < 0 && c->s.x < 0 && d->s.x < 0) || (a->s.x >= x1 && b->s.x >= x1 && c->s.x >= x1 && d->s.x >= x1) ||
+           (a->s.y >= y1 && b->s.y >= y1 && c->s.y >= y1 && d->s.y >= y1)) return;
+    }
+    const uint8_t *s0 = etr_surf + row * NX, *s1 = s0 + rstep * NX;
+    int ta = s0[c0] >> 5, tb = s0[c1] >> 5, tc = s1[c0] >> 5, td = s1[c1] >> 5;
+    int32_t z = (a->p.z + d->p.z) >> 1;
+    int fog = fog_of(z), bits = z < 9 * 256 ? 6 : z < 20 * 256 ? 5 : 4;
+    int flat = z > (FAR * 256 / 31 * 17);
+    static const uint16_t off[7] = { 0, 0, 0, 0, 5120, 4096, 0 };
+    vtx_t t[4];
+    if(!flat && bits < 6) {                               /* smaller texture: smaller coordinates */
+        t[0] = *a; t[1] = *b; t[2] = *c; t[3] = *d;
+        for(int k = 0; k < 4; k++) { t[k].u >>= 6 - bits; t[k].v >>= 6 - bits; }
+        a = &t[0]; b = &t[1]; c = &t[2]; d = &t[3];
+    }
+#define TRI(A, B, C, T) do { int k_ = (T); r_tri_lit(A, B, C, flat ? 0 : etr_tex + k_ * TEX_BYTES + off[bits], bits, lut[k_][fog]); } while(0)
+    if(((row / rstep + i) & 1) == 0) { TRI(a, b, d, major(ta, tb, td)); TRI(a, d, c, major(ta, td, tc)); }
+    else { TRI(a, b, c, major(ta, tb, tc)); TRI(b, d, c, major(tb, td, tc)); }
+}
+
+static void draw_item(int i)
+{
+    const etr_item_t *it = &etr_items[i];
+    if(it->kind == IT_HERRING && item_taken[i]) return;
+    p3_t p = r_xform(((it->x * 41943) >> 14) - camx, (int32_t)(item_y[i] * 256) - camy, ((it->d * 41943) >> 14) - camd);
+    p2_t s;
+    if(p.z < 200 || p.z > FAR * 256 || !r_project(&p, &s)) return;
+    int f = RH * 866 / 1000, h = (it->h * 41943 >> 14) * f / p.z, w = (it->diam * 41943 >> 14) * f / p.z;
+    if(h < 2) return;
+    if(w < 1) w = 1;
+    int size = h > 44 ? 64 : h > 22 ? 32 : 16, o = size == 64 ? 0 : size == 32 ? 4096 : 5120, e = size == 64 ? 0 : size == 32 ? 128 : 192;
+    r_sprite(s.x >> 4, (s.y >> 4) + 1, w, h, etr_spr + it->kind * TEX_BYTES + o, size, sext[it->kind] + e, spal[it->kind][fog_of(p.z)]);
+}
+
+/* ----------------------------------------------- tracks, shadow, spray */
+
+#define TRACKS 40
+static struct { vec_t l, r; uint8_t on; } track[TRACKS];
+static int track_n;
+
+static vtx_t ground_vtx(float x, float z)
+{
+    vtx_t v = { .p = r_xform((int32_t)(x * 256) - camx, (int32_t)((phys_y(x, z) + 0.03f) * 256) - camy, (int32_t)(-z * 256) - camd) };
+    return v;
+}
+
+static vtx_t point_vtx(vec_t p)
+{
+    vtx_t v = { .p = r_xform((int32_t)(p.x * 256) - camx, (int32_t)(p.y * 256) - camy, (int32_t)(-p.z * 256) - camd) };
+    return v;
+}
+
+static void track_add(void)
+{
+    static vec_t last;
+    vec_t d = v_sub(tux.pos, last);
+    if(track_n && v_dot(d, d) < 0.45f * 0.45f) return;
+    last = tux.pos;
+    vec_t s = v_mul(v_norm(v3(-tux.vel.z, 0, tux.vel.x)), 0.17f), p = tux.pos;
+    int i = track_n++ % TRACKS;
+    track[i].l = v3(p.x - s.x, phys_y(p.x - s.x, p.z - s.z) + 0.02f, p.z - s.z);
+    track[i].r = v3(p.x + s.x, phys_y(p.x + s.x, p.z + s.z) + 0.02f, p.z + s.z);
+    track[i].on = !tux.airborne && phys_terrain(p.x, p.z) == TR_SNOW;
+}
+
+static void draw_tracks(int32_t d0, int32_t d1)         /* those that start at a distance in [d0, d1), Q8 */
+{
+    for(int k = track_n - 1; k > 0 && k > track_n - TRACKS; k--) {
+        int a = (k - 1) % TRACKS, b = k % TRACKS, d = (int)(-track[a].l.z * 256);
+        if(d < d0 || d >= d1 || !track[a].on || !track[b].on) continue;
+        vtx_t v[4] = { point_vtx(track[a].l), point_vtx(track[a].r), point_vtx(track[b].l), point_vtx(track[b].r) };
+        r_tri_dark(&v[0], &v[1], &v[2], 0);
+        r_tri_dark(&v[1], &v[3], &v[2], 0);
+    }
+}
+
+static void draw_shadow(void)
+{
+    vec_t f = v_norm(v3(tux.vel.x, 0, tux.vel.z));
+    vtx_t c = ground_vtx(tux.pos.x, tux.pos.z), v[9];
+    for(int i = 0; i < 8; i++) {
+        float a = r_cos(i * 512) * (0.62f / 16384), b = r_sin(i * 512) * (0.34f / 16384);
+        v[i] = ground_vtx(tux.pos.x + f.x * a - f.z * b, tux.pos.z + f.z * a + f.x * b);
+    }
+    v[8] = v[0];
+    for(int i = 0; i < 8; i++) r_tri_dark(&c, &v[i], &v[i + 1], 1);
+}
+
+#define SPRAY 32
+static struct { vec_t p, v; float life; } spray[SPRAY];
+static uint32_t seed = 1;
+static float frnd(void) { seed = seed * 1664525 + 1013904223; return (seed >> 16) * (1 / 32768.0f) - 1; }
+
+static void spray_step(float dt)
+{
+    static float due;
+    static int next;
+    float speed = v_len(tux.vel), rate = 0;
+    if(!tux.airborne && phys_terrain(tux.pos.x, tux.pos.z) == TR_SNOW && speed > 4) rate = (fabsf(tux.turn) + tux.braking * 1.5f) * 40;
+    for(due += rate * dt; due >= 1; due -= 1) {
+        int i = next++ % SPRAY;
+        spray[i].p = v_add(tux.pos, v3(frnd() * 0.3f, 0.05f, frnd() * 0.3f));
+        spray[i].v = v3(tux.vel.x * 0.6f + frnd() * 1.5f, tux.vel.y * 0.6f + 2 + frnd(), tux.vel.z * 0.6f + frnd() * 1.5f);
+        spray[i].life = 0.5f;
+    }
+    for(int i = 0; i < SPRAY; i++) {
+        if(spray[i].life <= 0) continue;
+        spray[i].life -= dt;
+        spray[i].v.y -= 9.81f * dt;
+        spray[i].p = v_add(spray[i].p, v_mul(spray[i].v, dt));
+    }
+}
+
+static void draw_spray(void)
+{
+    for(int i = 0; i < SPRAY; i++) {
+        if(spray[i].life <= 0) continue;
+        vtx_t v = point_vtx(spray[i].p);
+        if(!r_project(&v.p, &v.s)) continue;
+        int s = 0.09f * 256 * RH * 0.866f / v.p.z;
+        r_rect((v.s.x >> 4) - s / 2, (v.s.y >> 4) - s / 2, s < 1 ? 1 : s, s < 1 ? 1 : s, i & 1 ? c_white : c_dim);
+    }
+}
+
+/* --------------------------------------------------------------- Tux */
+
+static void draw_tux(void)
+{
+    static float b[ETR_NBONES][12];
+    static p3_t tv[66];
+    static int16_t tl[66];
+    vec_t rel = v_sub(tux.pos, cam.pos);
+    phys_bones(b);
+    int focal = RH * 13856 / 1000;                       /* 1/16 px */
+    /* camera matrix with z towards the front, floats */
+    float cm[9];
+    for(int i = 0; i < 9; i++) cm[i] = r_cam[i] * (1 / 16384.0f);
+    float tx = cm[0] * rel.x + cm[1] * rel.y - cm[2] * rel.z, ty = cm[3] * rel.x + cm[4] * rel.y - cm[5] * rel.z, tz = cm[6] * rel.x + cm[7] * rel.y - cm[8] * rel.z;
+    if(tz < 1.2f) return;
+    int sx = RW / 2 + (int)(tx * RH * 0.866f / tz), sy = RH / 2 - (int)(ty * RH * 0.866f / tz), rad = (int)(1.0f * RH * 0.866f / tz);
+    if(!r_zbegin(sx - rad, sy - rad - rad / 3, sx + rad, sy + rad * 2 / 3)) return;
+    int32_t z0 = (int32_t)((tz - 1.7f) * 4096), M[ETR_NBONES][12], L[ETR_NBONES][6];
+    for(int i = 0; i < ETR_NBONES; i++) {
+        const float *m = b[i];
+        for(int r = 0; r < 3; r++) {
+            float cx = cm[r * 3], cy = cm[r * 3 + 1], cz = -cm[r * 3 + 2];
+            for(int c = 0; c < 4; c++) M[i][r * 4 + c] = (int32_t)((cx * m[c] + cy * m[4 + c] + cz * m[8 + c] + (c == 3 ? (r == 0 ? tx : r == 1 ? ty : tz) : 0)) * (c == 3 ? 4096 : 16384));
+        }
+        for(int c = 0; c < 3; c++) {                     /* sun (1 1 0) and fill light (-1 1 2) in the bone, scaled to 0..31 in Q15 */
+            L[i][c] = (int32_t)((m[c] + m[4 + c]) * 0.70711f * 1538);
+            L[i][3 + c] = (int32_t)((-m[c] + m[4 + c] + 2 * m[8 + c]) * 0.40825f * 461);
+        }
+    }
+    for(int i = 0, o = 0; i < etr_nparts; i++) {
+        const etr_part_t *q = &etr_parts[i];
+        const int32_t *m = M[q->bone], *l = L[q->bone];
+        int nv = part_verts(i), behind = 0;
+        for(int v = 0; v < nv; v++, o++) {
+            const int16_t *p = pv[o].p;
+            const int8_t *n = pv[o].n;
+            int32_t x = ((m[0] * p[0] + m[1] * p[1] + m[2] * p[2]) >> 14) + m[3], y = ((m[4] * p[0] + m[5] * p[1] + m[6] * p[2]) >> 14) + m[7],
+                    z = ((m[8] * p[0] + m[9] * p[1] + m[10] * p[2]) >> 14) + m[11];
+            if(z < 1024) { behind = 1; z = 1024; }
+            int32_t k = (focal << 14) / z;
+            tv[v].x = (RW << 3) + (int32_t)(((int64_t)x * k) >> 14);
+            tv[v].y = (RH << 3) - (int32_t)(((int64_t)y * k) >> 14);
+            z = (z - z0) >> 2;                           /* 1/1024 m, 0..4095 */
+            tv[v].z = z < 0 ? 0 : z > 4095 ? 4095 : z;
+            int a = l[0] * n[0] + l[1] * n[1] + l[2] * n[2], c = l[3] * n[0] + l[4] * n[1] + l[5] * n[2];
+            tl[v] = ((a > 0 ? a : 0) + (c > 0 ? c : 0)) * 4 >> 5;           /* 0..31, Q8 */
+            if(tl[v] > 31 * 256) tl[v] = 31 * 256;
+        }
+        if(behind) continue;
+        const uint8_t (*f)[3] = nv == 66 ? face2 : face1;
+        for(int k = nv == 66 ? 128 : 32; k > 0; k--, f++) {
+            const uint8_t *t = *f;
+            r_ztri(&tv[t[0]], &tv[t[1]], &tv[t[2]], tl[t[0]], tl[t[1]], tl[t[2]], matlut[q->mat]);
+        }
+    }
+}
+
+/* ------------------------------------------------------------- scene */
+
+static void draw_world(void)
+{
+    r_ntri = 0;
+    camx = (int32_t)(cam.pos.x * 256); camy = (int32_t)(cam.pos.y * 256); camd = (int32_t)(-cam.pos.z * 256);
+    r_camera(cam.yaw, cam.pitch, 0);
+    uint32_t t0 = tt_ms();
+    draw_sky();
+    uint32_t t1 = tt_ms(), tuxms = 0;
+
+    int32_t cell = czq >> 8, dt = (int32_t)(-tux.pos.z * 256) - 160;        /* Tux goes with the line just before him */
+    int rc = camd / cell - 1, tux_row = dt / cell, r1 = rc + 9, r2 = (rc + 18) & ~1, r3 = (rc + 27) & ~3, last = rc + FAR * 256 / cell + 3;
+    if(rc < 0) rc = 0;
+    if(tux_row < rc) tux_row = rc;
+    if(last > NY - 1) last = NY - 1;
+    last &= ~3;                                          /* lines are multiples of the step: the ground does not swim */
+    int item = 0, n = etr_nitems;
+    { int a = 0; while(a < n) { int m = (a + n) / 2; if(((etr_items[m].d * 41943) >> 14) < camd + FAR * 256) a = m + 1; else n = m; } item = n - 1; }
+
+    static const uint8_t cstep[4] = { 1, 2, 4, 8 }, rstep[4] = { 1, 1, 2, 4 };
+    int hi[4] = { r1, r2, r3, last }, lo[4] = { rc, r1 - 1, r2 - 2, r3 - 4 };          /* levels overlap by one line: no holes */
+    for(int lev = 3; lev >= 0; lev--) {
+        int cs = cstep[lev], rs = rstep[lev], w = 0, top = hi[lev];
+        if(top > NY - 1) top = lo[lev] + (NY - 1 - lo[lev]) / rs * rs;
+        if(lo[lev] < 0) lo[lev] = 0;
+        if(top <= lo[lev]) continue;
+        int nv = load_row(vrow[0], top, cs), cc = (int)((int64_t)camx * 256 / cxq) / cs;     /* column under the camera */
+        cc = cc < 0 ? 0 : cc > nv - 1 ? nv - 1 : cc;
+        for(int r = top - rs; r >= lo[lev]; r -= rs) {
+            vtx_t *f = vrow[w], *nr = vrow[w ^ 1];
+            w ^= 1;
+            load_row(nr, r, cs);
+            for(int i = 0; i < cc; i++) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
+            for(int i = nv - 2; i >= cc; i--) draw_cell(f, nr, r, rs, i, i * cs, i == nv - 2 ? NX - 1 : (i + 1) * cs);
+            if(lev && r < hi[lev - 1]) continue;         /* the overlap is redrawn: no items yet */
+            int32_t d0 = r * cell, d1 = (r + rs) * cell;
+            if(r < tux_row + 6) draw_tracks(d0, d1);
+            if(r <= tux_row && tux_row < r + rs) {
+                for(; item >= 0 && ((etr_items[item].d * 41943) >> 14) > dt + 160; item--) draw_item(item);
+                uint32_t t = tt_ms();
+                draw_shadow(); draw_tux(); draw_spray();
+                tuxms = tt_ms() - t;
+            }
+            for(; item >= 0 && ((etr_items[item].d * 41943) >> 14) >= d0; item--) draw_item(item);
+        }
+    }
+    uint32_t t2 = tt_ms();
+    prof[0] += t1 - t0; prof[1] += t2 - t1 - tuxms; prof[2] += tuxms;
+}
+
+/* -------------------------------------------------------------- text */
+
+static uint32_t utf8(const char **ps)
+{
+    const uint8_t *s = (const uint8_t *)*ps;
+    uint32_t c = *s++;
+    if(c >= 0xE0) { c = (c & 15) << 12 | (s[0] & 63) << 6 | (s[1] & 63); s += 2; }
+    else if(c >= 0xC0) { c = (c & 31) << 6 | (s[0] & 63); s++; }
+    *ps = (const char *)s;
+    return c;
+}
+
+static int text_w(const lv_font_t *f, const char *s)
+{
+    int w = 0;
+    while(*s) { lv_font_glyph_dsc_t g; if(lv_font_get_glyph_dsc(f, &g, utf8(&s), 0)) w += g.adv_w; }
+    return w;
+}
+
+static void text_1(const lv_font_t *f, int x, int y, const char *s, uint16_t col)      /* y = top of the line */
+{
+    const lv_font_fmt_txt_dsc_t *fd = f->dsc;
+    while(*s) {
+        lv_font_glyph_dsc_t g;
+        if(!lv_font_get_glyph_dsc(f, &g, utf8(&s), 0)) continue;
+        if(g.resolved_font == f) {
+            const uint8_t *bm = fd->glyph_bitmap + fd->glyph_dsc[g.gid.index].bitmap_index;
+            int x0 = x + g.ofs_x, y0 = y + f->line_height - f->base_line - g.box_h - g.ofs_y, n = 0;
+            for(int j = 0; j < g.box_h; j++)
+                for(int i = 0; i < g.box_w; i++, n++) {
+                    int a = n & 1 ? bm[n >> 1] & 15 : bm[n >> 1] >> 4;
+                    if(!a || (unsigned)(x0 + i) >= (unsigned)RW || (unsigned)(y0 + j) >= (unsigned)RH) continue;
+                    uint16_t *d = rcv + (y0 + j) * RW + x0 + i;
+                    if(a == 15) { *d = col; continue; }
+                    uint32_t p = (*d | (uint32_t)*d << 16) & 0x07E0F81F, c = (col | (uint32_t)col << 16) & 0x07E0F81F;
+                    p = (p + (((c - p) * (a * 2 + 2)) >> 5)) & 0x07E0F81F;
+                    *d = (uint16_t)(p | p >> 16);
+                }
+        }
+        x += g.adv_w;
+    }
+}
+
+/* align: 0 left, 1 centre, 2 right */
+static void text(const lv_font_t *f, int x, int y, int align, const char *s, uint16_t col)
+{
+    if(align) x -= align == 1 ? text_w(f, s) / 2 : text_w(f, s);
+    text_1(f, x + 1, y + 1, s, c_black);
+    text_1(f, x, y, s, col);
+}
+
+/* --------------------------------------------------- screens and touch */
+
+enum { G_READY, G_RACE, G_PAUSE, G_END };
+static int state, fps, frame_ms;
+static float best;
+
+static void fmt_time(char *s, int n, float t)
+{
+    int c = (int)(t * 100);
+    snprintf(s, n, TR("%d:%02d,%02d", "%d:%02d.%02d"), c / 6000, c / 100 % 60, c % 100);
+}
+
+static int herrings(void) { int n = 0; for(int i = 0; i < etr_nitems; i++) n += etr_items[i].kind == IT_HERRING; return n; }
+
+#define BW (RW * 5 / 8)
+#define BH 40
+static int button_y(int i) { return RH / 2 - 20 + i * (BH + 8); }
+
+static void button(int i, const char *s)
+{
+    r_rect((RW - BW) / 2, button_y(i), BW, BH, c_blue);
+    text(&tt_font_20, RW / 2, button_y(i) + 7, 1, s, c_white);
+}
+static int button_at(int x, int y)
+{
+    if(x < (RW - BW) / 2 || x > (RW + BW) / 2) return -1;
+    for(int i = 0; i < 2; i++) if(y >= button_y(i) - 4 && y < button_y(i) + BH + 4) return i;
+    return -1;
+}
+
+static void draw_hud(void)
+{
+    char s[64], t[24];
+    if(state == G_RACE || state == G_END) {
+        fmt_time(t, sizeof(t), tux.time);
+        text(&tt_font_20, RW / 2, 4, 1, t, c_white);
+        snprintf(s, sizeof(s), "%d/%d", tux.herring, herrings());
+        text(&tt_font_20, RW - 34, 4, 2, s, c_yellow);
+        r_sprite(RW - 18, 30, 28, 28, etr_spr + IT_HERRING * TEX_BYTES + 4096, 32, sext[IT_HERRING] + 128, spal[IT_HERRING][0]);
+    }
+    if(state == G_RACE) {
+        snprintf(s, sizeof(s), "%d km/h", (int)(v_len(tux.vel) * 3.6f));
+        text(&tt_font_20, RW - 8, RH - 30, 2, s, c_white);
+        text(&tt_font_20, 12, 4, 0, LV_SYMBOL_PAUSE, c_white);
+        if(tux.charging) {
+            r_shade(RW / 2 - 52, 32, 104, 10);
+            r_rect(RW / 2 - 50, 34, (int)(tux.jump_amt * 100), 6, c_yellow);
+        }
+        if(tux.time < 5) {                               /* where to put the finger */
+            text(&tt_font_14, RW / 2, 48, 1, TR("haut : sauter", "top: jump"), c_white);
+            text(&tt_font_14, 10, RH / 2, 0, LV_SYMBOL_LEFT, c_white);
+            text(&tt_font_14, RW - 10, RH / 2, 2, LV_SYMBOL_RIGHT, c_white);
+            text(&tt_font_14, RW / 2, RH - 24, 1, TR("bas : freiner", "bottom: brake"), c_white);
+        }
+    }
+    if(state == G_READY) {
+        r_shade(0, 0, RW, RH);
+        text(&tt_font_32, RW / 2, RH / 2 - 100, 1, "Extreme Tux Racer", c_white);
+        text(&tt_font_20, RW / 2, RH / 2 - 58, 1, etr_course.name, c_yellow);
+        text(&tt_font_14, RW / 2, RH / 2 - 24, 1, TR("Doigt à gauche ou à droite : tourner", "Finger left or right: steer"), c_white);
+        text(&tt_font_14, RW / 2, RH / 2 - 4, 1, TR("En haut : charger un saut, relâcher pour sauter", "Top: load a jump, release to jump"), c_white);
+        text(&tt_font_14, RW / 2, RH / 2 + 16, 1, TR("En bas : freiner", "Bottom: brake"), c_white);
+        text(&tt_font_20, RW / 2, RH / 2 + 48, 1, TR("Toucher pour partir", "Touch to start"), c_yellow);
+        text(&tt_font_12, RW / 2, RH - 34, 1, TR("D'après Extreme Tux Racer, licence GPL", "Based on Extreme Tux Racer, GPL licence"), c_dim);
+        text(&tt_font_12, RW / 2, RH - 19, 1, "Jasmin F. Patry, The Extreme Tux Racer Team", c_dim);
+    } else if(state == G_PAUSE) {
+        r_shade(0, 0, RW, RH);
+        text(&tt_font_32, RW / 2, RH / 2 - 76, 1, TR("Pause", "Paused"), c_white);
+        button(0, TR("Continuer", "Resume"));
+        button(1, TR("Quitter", "Quit"));
+    } else if(state == G_END) {
+        r_shade(0, 0, RW, RH);
+        fmt_time(t, sizeof(t), tux.time);
+        text(&tt_font_32, RW / 2, RH / 2 - 100, 1, t, c_white);
+        char b[24];
+        fmt_time(b, sizeof(b), best);
+        snprintf(s, sizeof(s), TR("Harengs : %d/%d   Meilleur temps : %s", "Herring: %d/%d   Best time: %s"), tux.herring, herrings(), b);
+        text(&tt_font_14, RW / 2, RH / 2 - 56, 1, s, c_yellow);
+        button(0, TR("Recommencer", "Play again"));
+        button(1, TR("Quitter", "Quit"));
+    }
+    if(state != G_RACE) return;
+    snprintf(s, sizeof(s), TR("%d images/s, %d ms", "%d fps, %d ms"), fps, frame_ms);
+    text(&tt_font_12, 6, RH - 18, 0, s, c_white);
+}
+
+static void finger(int down, int x, int y, control_t *c)
+{
+    static float turn;
+    memset(c, 0, sizeof(*c));
+    if(down && !(x < 48 && y < 40)) {
+        float t = (x - RW / 2) / (RW * 0.36f);
+        t = t > 1 ? 1 : t < -1 ? -1 : t;
+        turn = fabsf(t) < 0.12f ? 0 : t;
+        c->charge = y < RH * 26 / 100;
+        c->brake = y > RH * 80 / 100;
+    } else turn = 0;
+    c->turn = turn;
+    /* the original's Up key, held by everybody below 60 km/h */
+    c->paddle = !c->brake && !c->charge && !tux.airborne && v_len(tux.vel) < 14;
+}
+
+static void restart(void)
+{
+    phys_start();
+    cam_reset();
+    memset(track, 0, sizeof(track)); track_n = 0;
+    memset(spray, 0, sizeof(spray));
+    cam_update(0.01f);
+}
+
+static void advance(const control_t *c, float dt)
+{
+    phys_step(c, dt);
+    cam_update(dt);
+    track_add();
+    spray_step(dt);
+    if(tux.finished && v_len(tux.vel) < 3 && state == G_RACE) {
+        state = G_END;
+        if(best == 0 || tux.time < best) best = tux.time;
+    }
+}
+
+static void blit(uint8_t *fb, int stride, int bpp)
+{
+    for(int y = 0; y < RH; y++) {
+        const uint16_t *s = rcv + y * RW;
+        if(bpp == 16) { memcpy(fb + y * stride, s, RW * 2); continue; }
+        uint32_t *d = (uint32_t *)(fb + y * stride);
+        for(int x = 0; x < RW; x++) { uint32_t c = s[x]; d[x] = (c >> 11) << 19 | ((c >> 5) & 63) << 10 | (c & 31) << 3; }
+    }
+}
+
+static void report(int frames, uint32_t other)          /* tenths of a millisecond: the clock counts milliseconds */
+{
+    char s[160];
+    if(!frames) return;
+#define T10(v) (unsigned)((v) * 10 / frames / 10), (unsigned)((v) * 10 / frames % 10)
+    snprintf(s, sizeof(s), "etr: %d frames, ms per frame: physics+hud %u.%u, sky %u.%u, ground %u.%u, tux %u.%u, copy %u.%u\n", frames,
+             T10(other), T10(prof[0]), T10(prof[1]), T10(prof[2]), T10(prof[3]));
+    tt_puts(s);
+}
+
+int etr_run(void)
+{
+    uint8_t *fb;
+    int w, h, stride, bpp, bgr, x, y;
+    if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || (w & 15)) return -1;
+    uint32_t t0 = tt_ms();
+    if(game_init(w, h, bgr) < 0) { game_free(); tt_puts("etr: out of memory\n"); return -1; }
+    char msg[64];
+    snprintf(msg, sizeof(msg), "etr: ready in %u ms\n", (unsigned)(tt_ms() - t0));
+    tt_puts(msg);
+    restart();
+    memset(prof, 0, sizeof(prof));
+    state = G_READY;
+    int was = demo_touch_xy(&x, &y), total = 0, n = 0, busy = 0, redraw = 1;
+    uint32_t last = tt_ms(), fps0 = last, poll = 0, other = 0;
+    for(int quit = 0; !quit;) {
+        uint32_t now = tt_ms();
+        float dt = (now - last) * 0.001f;
+        last = now;
+        if(dt > 0.1f) dt = 0.1f;                         /* slower than 10 pictures/s: slow motion */
+        if(dt < 0.002f) dt = 0.002f;
+        int down = demo_touch_xy(&x, &y), hit = down && !was;
+        was = down;
+        if(state == G_READY && hit) { state = G_RACE; redraw = 1; now = last = tt_ms(); }
+        else if(state == G_RACE) {
+            if(hit && x < 48 && y < 40) { state = G_PAUSE; redraw = 1; }
+            else { control_t c; finger(down, x, y, &c); advance(&c, dt); redraw = 1; }
+        } else if(hit && (state == G_PAUSE || state == G_END)) {
+            int b = button_at(x, y);
+            if(b == 1) quit = 1;
+            else if(b == 0) { if(state == G_END) restart(); state = G_RACE; redraw = 1; }
+        }
+        if(redraw) {
+            uint32_t a = tt_ms();
+            other += a - now;
+            draw_world();
+            uint32_t b = tt_ms();
+            draw_hud();
+            uint32_t c = tt_ms();
+            blit(fb, stride, bpp);
+            prof[3] += tt_ms() - c; other += c - b;
+            redraw = 0;
+            if(state == G_RACE) { n++; total++; busy += tt_ms() - now; }
+        }
+        if(now - poll > 100) { gps_poll(); mc_poll(); lv_display_trigger_activity(NULL); poll = now; }
+        if(now - fps0 >= 1000) { if(n) { fps = n * 1000 / (now - fps0); frame_ms = busy / n; } n = busy = 0; fps0 = now; }
+        uint32_t spent = tt_ms() - now;
+        if(state != G_RACE) tt_sleep_ms(20);
+        else if(spent < 16) tt_sleep_ms(16 - spent);
+    }
+    report(total, other);
+    game_free();
+    while(demo_touch_xy(&x, &y)) tt_sleep_ms(20);
+    demo_touch_done();
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    lv_display_trigger_activity(NULL);
+    return 0;
+}
+
+/* ------------------------------------------------------------- tests */
+
+/* steers to the lowest ground ahead, like the bottom of the valley where the course goes */
+static void pilot(control_t *c)
+{
+    float z = tux.pos.z - 9, bx = tux.pos.x, by = 1e9f;
+    for(float x = tux.pos.x - 14; x <= tux.pos.x + 14; x += 1) {
+        float y = phys_y(x, z) + 0.02f * fabsf(x - tux.pos.x);
+        if(x > 6 && x < etr_course.w - 6 && y < by) { by = y; bx = x; }
+    }
+    float want = atan2f(bx - tux.pos.x, 9), dir = atan2f(tux.vel.x, -tux.vel.z), t = (want - dir) * 2;
+    memset(c, 0, sizeof(*c));
+    c->turn = fabsf(t) < 0.08f ? 0 : t > 1 ? 1 : t < -1 ? -1 : t;
+    c->paddle = !tux.airborne && v_len(tux.vel) < 14;
+}
+
+/* --etr-shot: the race at t ms with the automatic pilot; 0 = start screen, -1 = pause, -2 = results */
+int etr_shot(int t)
+{
+    uint8_t *fb;
+    int w, h, stride, bpp, bgr;
+    if(demo_fb(&fb, &w, &h, &stride, &bpp, &bgr) < 0 || game_init(w, h, bgr) < 0) return 1;
+    restart();
+    state = t ? G_RACE : G_READY;
+    int end = t == -1 ? 9000 : t == -2 ? 200000 : t;
+    for(int ms = 0; ms < end && state != G_END; ms += 40) { control_t c; pilot(&c); advance(&c, 0.04f); }
+    if(t == -1) state = G_PAUSE;
+    fps = 25; frame_ms = 40;
+    draw_world();
+    draw_hud();
+    blit(fb, stride, bpp);
+    char s[128];
+    snprintf(s, sizeof(s), "etr: %d ms, %d m, %d km/h, %d herring, %d trees hit, %d triangles\n", (int)(tux.time * 1000),
+             (int)-tux.pos.z, (int)(v_len(tux.vel) * 3.6f), tux.herring, tux.hits, r_ntri);
+    tt_puts(s);
+    return 0;
+}
+
+/* --etr-bench [w h]: a whole race with the automatic pilot, 40 ms steps, into memory */
+int etr_bench(int w, int h)
+{
+    static uint8_t fbm[480 * 272 * 2];
+    if(w > 480 || h > 272 || (w & 15) || game_init(w, h, 0) < 0) return 1;
+    restart();
+    state = G_RACE;
+    memset(prof, 0, sizeof(prof));
+    int n = 0;
+    uint32_t t0 = tt_ms(), other = 0;
+    for(; n < 6000 && state == G_RACE; n++) {
+        control_t c;
+        uint32_t a = tt_ms();
+        pilot(&c);
+        advance(&c, 0.04f);
+        uint32_t b = tt_ms();
+        draw_world();
+        uint32_t d = tt_ms();
+        draw_hud();
+        uint32_t e = tt_ms();
+        blit(fbm, w * 2, 16);
+        prof[3] += tt_ms() - e; other += b - a + e - d;
+    }
+    uint32_t dt = tt_ms() - t0;
+    report(n, other);
+    char s[96];
+    snprintf(s, sizeof(s), "etr: %u ms per frame, %u images/s, race of %d ms, %d trees hit\n", (unsigned)(dt / n), (unsigned)(n * 1000 / (dt ? dt : 1)), (int)(tux.time * 1000), tux.hits);
+    tt_puts(s);
+    game_free();
+    return 0;
+}

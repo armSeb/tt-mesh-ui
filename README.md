@@ -47,6 +47,8 @@ Sources are pinned and fetched from GitHub (`scripts/fetch.sh`). TomTom's GPL se
   credits). Everything is computed live, with integers: 8-bit palette 3D engine, and music played by a
   home-made synthesizer in the audio process, the picture following what the speaker plays. Touch the
   screen to see the frame rate, touch again to quit. Sources: `app/demo/`.
+* **Tux Racer** (trial): a port of Extreme Tux Racer with its Bunny Hill course, driven with one finger.
+  Sources: `app/etr/`.
 * **Energy**: level, voltage, charge current (LTC3455 PROG pin), estimated draw on battery,
   capacity, runtime, last hour graph.
 * **Settings**: display (brightness, touch calibration), sound, sleep, GPS, Bluetooth,
