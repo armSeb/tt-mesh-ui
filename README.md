@@ -37,7 +37,7 @@ Sources are pinned and fetched from GitHub (`scripts/fetch.sh`). TomTom's GPL se
   telemetry of repeaters and sensors, search, history on the SD card, sync after sleep, radio clock
   from the GPS.
 * **Map**: OpenStreetMap vector maps compiled on a PC (`make map`), anti-aliased integer rendering in
-  a separate process, GPS position.
+  a separate process, GPS position, MeshCore repeaters and contacts that advertise a position.
 * **GPS** (speed, heading, position, DOP) and **Satellites** (sky view, signal levels).
   The GPS sets the system clock (UTC), copied to the real-time clock.
 * **Music**: XM/MOD/S3M/IT modules from the SD card, folder browser, spectrum, per-channel

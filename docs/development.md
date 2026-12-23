@@ -75,7 +75,8 @@ Views: 0 desktop, 1 grid, 2 GPS, 3 satellites, 4 music, 5 energy, 6 settings, 7 
 settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map, 15 calibration,
 16-40 MeshCore (17 contacts, 18 repeaters, 20 keyboard, 23 Radio tab, 24 node details, 26 regions,
 27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language,
-42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock).
+42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock),
+51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`).
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:
@@ -83,7 +84,7 @@ The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a
     python3 tools/fake_radio.py &             # writes the pty name to /tmp/mc-sim-dev
     qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
 
-`fake_radio.py --many N` (slow sync), `--lost T` (messages received during sleep),
+`fake_radio.py --map LAT,LON` (40 nodes around a point), `--many N` (slow sync), `--lost T` (messages received during sleep),
 `/tmp/mc-sim-resume` (fake wake-up), `/tmp/mc-sim-ms` (simulator run time).
 
 Other tools: `tt-mesh-ui --render module.xm out.raw 9` (audio decoding),

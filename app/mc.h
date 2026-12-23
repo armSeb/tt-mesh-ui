@@ -215,4 +215,10 @@ void mc_remove_contact(const uint8_t *key32);
 void mesh_notify(const mc_msg_t *m);
 void mesh_sync_done(int n, int notable);         /* end of a sync of n more messages */
 
+/* nodes, as shown by app_mesh.c and on the map */
+const char *mesh_node_icon(const mc_contact_t *c);
+uint32_t    mesh_node_color(const mc_contact_t *c);
+void        mesh_node_sub(const mc_contact_t *c, char *d, int n);   /* "distance · last heard · type" */
+void        mesh_open_node(mc_contact_t *c);     /* details page */
+
 #endif

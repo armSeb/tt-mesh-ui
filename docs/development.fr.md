@@ -78,14 +78,15 @@ Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramè
 15 calibration, 16-40 MeshCore (17 contacts, 18 relais, 20 clavier, 23 onglet Radio, 24 fiche d'un
 nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 33 synchro, 38 recherche),
 41 langue, 42 majuscule automatique après une réponse, 43-44 télémétrie d'un répéteur, 45-46 onglet
-Radio (Bluetooth, horloge). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+Radio (Bluetooth, horloge),
+51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 
     python3 tools/fake_radio.py &             # écrit le pty dans /tmp/mc-sim-dev
     qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
 
-`fake_radio.py --many N` (synchro lente), `--lost T` (messages reçus pendant une veille),
+`fake_radio.py --map LAT,LON` (40 nœuds autour d'un point), `--many N` (synchro lente), `--lost T` (messages reçus pendant une veille),
 `/tmp/mc-sim-resume` (faux réveil), `/tmp/mc-sim-ms` (durée du simulateur).
 
 Autres outils : `tt-mesh-ui --render module.xm out.raw 9` (décodage audio),
