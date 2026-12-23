@@ -8,6 +8,7 @@
   exemple la France à la frontière espagnole) ne peint plus toute la tuile en mer (Biarritz / Bayonne
   au z9) ni en terre : il est prolongé tout droit jusqu'au bord de la tuile. Il faut reconvertir la
   carte pour en profiter.
+
 ## 1.4.0 — les nœuds MeshCore sur la carte
 
 - La **Carte affiche les relais, salons, capteurs et contacts MeshCore** qui annoncent une position,

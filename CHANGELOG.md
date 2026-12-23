@@ -7,6 +7,7 @@
 - mkmap: a coastline that stops inside a tile (cut by the extract's border, e.g. France at the
   Spanish border) no longer paints the whole tile as sea (Biarritz / Bayonne at z9) or as land: it
   is carried on straight to the edge of the tile. Maps must be converted again to get the fix.
+
 ## 1.4.0 — MeshCore nodes on the map
 
 - The **Map shows the MeshCore repeaters, room servers, sensors and contacts** that advertise a
