@@ -81,7 +81,7 @@ typedef struct app {
 
 #define APP_NAME_OF(a) TR((a)->name, (a)->name_en)
 
-extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh;
+extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh, app_stories;
 
 /* navigation */
 void ui_open(const app_t *a);
@@ -108,6 +108,7 @@ lv_obj_t *ui_list_slider(lv_obj_t *list, const char *icon, const char *txt, int 
 lv_obj_t *ui_list_dropdown(lv_obj_t *list, const char *icon, const char *txt, const char *opts, int sel,
                            lv_event_cb_t cb);
 lv_obj_t *ui_list_note(lv_obj_t *list, const char *txt);
+lv_obj_t *ui_keyboard(lv_obj_t *page, lv_obj_t *ta);        /* the message keyboard (app_mesh.c): READY, CANCEL */
 void ui_set_value(lv_obj_t *item, const char *fmt, ...);    /* right-hand text of a ui_list_item */
 
 /* shared actions (quick panel and settings) */

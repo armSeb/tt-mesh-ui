@@ -27,6 +27,7 @@ app/                interface (static arm-none-eabi binary, newlib, home-made OA
   map/ttmap.c       vector renderer (integers, anti-aliased), the same as on the PC
   demo/             "MAILLAGE" demo: gfx.c (8-bit rendering), scenes.c, synth.c + song.h, demo.c
   etr/              Extreme Tux Racer port: etr.c (game, scene), phys.c, course.c, r3d.c (renderer), snd.c, pack.c, etr_data.c
+  app_stories.c     Stories: pages and the process that writes; llm/llm.c: the language model, integers only
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            generated fonts (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           companion firmware patch (hardware UART)
@@ -77,7 +78,8 @@ settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map
 16-40 MeshCore (17 contacts, 18 repeaters, 20 keyboard, 23 Radio tab, 24 node details, 26 regions,
 27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language,
 42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock),
-51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`).
+51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`),
+57-59 Stories (first page, a story, typed opening; needs `/mnt/sdcard/tt-mesh-ui/stories.dat`).
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:
@@ -103,6 +105,19 @@ stage over a whole race, on the device); both take a course number (0-4) at the 
 `make tuxracer ETR=path/to/etr-0.8.4` converts the original sources into `etr_data.c` and `out/tuxracer.dat`
 (magic `ETR1`, number of entries, then name on 12 bytes, offset and size of each; sounds are mono 22050 Hz IMA
 ADPCM in blocks of 1024 bytes).
+
+Stories: `make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin` makes `out/stories.dat`; `make llmrun` then
+`build/tools/llmrun out/stories.dat "Once upon a time" 1` runs the same integer code on the PC, and
+`tt-mesh-ui --llm-bench ["opening" [seed]]` on the device (same text for the same seed, and ms per token).
+
+- `stories.dat` (magic `TLM1`): 64-byte header (sizes, constants, offsets), tables (2^-x, SiLU, rotary cosines), texts
+  of the tokens, then the weights: bytes `w + 128` in the order 0 2 1 3, one multiplier per row, everything aligned
+  on 32 bytes.
+- Activations are int16 vectors with a shared power-of-two exponent; the state is int32 with a fixed one. K and V
+  exponents come from a calibration on stories written by the float model.
+- The last step compares the state with every token of the vocabulary: 9.2 of the 15.2 million multiplies per token.
+  Keeping only the tokens that carry 99.95 % of the probability (5109 of 32000) leaves 7.4 million in all.
+- The writer is a process of its own (nice 5), one per story, killed when the page closes and before an umount.
 
 ## On the device
 

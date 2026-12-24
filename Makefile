@@ -61,7 +61,7 @@ $(BUSYBOX): $(SRC)/.fetched config/busybox.config $(wildcard patches/busybox/*.p
 busybox: $(BUSYBOX)
 
 # --------------------------------------------------------------------- ttui
-$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h app/demo/*.c app/demo/*.h app/etr/*.c app/etr/*.h)
+$(TTUI): $(SRC)/.fetched VERSION $(wildcard app/*.c app/*.h app/*.S app/lv_conf.h app/fonts/*.c app/map/*.c app/map/*.h app/demo/*.c app/demo/*.h app/etr/*.c app/etr/*.h app/llm/*.c app/llm/*.h)
 	$(MAKE) -C app $(JOBS) LVGL=$(abspath $(SRC))/lvgl XMP=$(abspath $(SRC))/libxmp BUILD=$(abspath $(BUILD))/app
 ttui: $(TTUI)
 
@@ -97,6 +97,7 @@ release: $(OUT)/ttsystem
 	rm -rf $(OUT)/tt-mesh-ui-$(VERSION) && mkdir -p $(OUT)/tt-mesh-ui-$(VERSION)
 	cp $(OUT)/ttsystem $(OUT)/ttn $(DOCS) $(OUT)/tt-mesh-ui-$(VERSION)/
 	if [ -f $(OUT)/tuxracer.dat ]; then cp $(OUT)/tuxracer.dat $(OUT)/tt-mesh-ui-$(VERSION)/; fi
+	if [ -f $(OUT)/stories.dat ]; then cp $(OUT)/stories.dat $(OUT)/tt-mesh-ui-$(VERSION)/; fi
 	cd $(OUT) && zip -qr tt-mesh-ui-$(VERSION).zip tt-mesh-ui-$(VERSION) && sha256sum ttsystem tt-mesh-ui-$(VERSION).zip > SHA256SUMS
 
 # -------------------------------------------------------------------- maps
@@ -120,6 +121,17 @@ tuxracer:
 	@mkdir -p $(OUT)
 	python3 -I tools/etr/mketr.py $(ETR) app/etr/etr_data.c $(OUT)/tuxracer.dat
 
+# ---------------------------------------------------------------- Stories
+# make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin  ->  out/stories.dat   (pip install numpy, ~3 min)
+# (https://huggingface.co/karpathy/tinyllamas and https://github.com/karpathy/llama2.c, both MIT)
+stories:
+	@test -n "$(MODEL)" && test -n "$(TOKENIZER)" || { echo "usage: make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin"; exit 1; }
+	@mkdir -p $(OUT)
+	python3 -I tools/llm/mkstories.py $(MODEL) $(TOKENIZER) $(OUT)/stories.dat
+llmrun: tools/llm/llmrun.c app/llm/llm.c app/llm/llm.h
+	@mkdir -p $(BUILD)/tools
+	$(CC) -O2 -Iapp/llm -o $(BUILD)/tools/llmrun tools/llm/llmrun.c app/llm/llm.c -lm
+
 # ------------------------------------------------------------------ install
 install: $(OUT)/ttsystem
 	@test -n "$(DEST)" && test -d "$(DEST)" || { echo "usage: make install DEST=/media/<user>/<TomTom>"; exit 1; }
@@ -134,4 +146,4 @@ clean:
 distclean: clean
 	rm -rf $(SRC)
 
-.PHONY: all fetch kernel busybox ttui install release map maprender tuxracer clean distclean
+.PHONY: all fetch kernel busybox ttui install release map maprender tuxracer stories llmrun clean distclean

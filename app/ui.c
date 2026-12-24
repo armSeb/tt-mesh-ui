@@ -201,7 +201,7 @@ int ui_scr_w = 320, ui_scr_h = 240;
 
 static lv_obj_t *st_back, *st_title, *st_time, *st_right, *st_vol, *st_bt, *st_gps, *st_bat, *st_mesh;
 
-static const app_t *apps[] = { &app_mesh, &app_map, &app_gps, &app_sat, &app_music, &app_energy, &app_settings };
+static const app_t *apps[] = { &app_mesh, &app_map, &app_gps, &app_sat, &app_music, &app_stories, &app_energy, &app_settings };
 #define NAPPS (int)(sizeof(apps) / sizeof(apps[0]))
 static lv_obj_t *app_pages[NAPPS];
 
@@ -804,6 +804,8 @@ void ui_sim(int view)
     case 10: ui_open(&app_music); music_sim_files(); break;
     case 14: ui_open(&app_map); break;
     case 51: case 52: case 53: case 54: case 55: case 56: { extern void map_sim(int); ui_open(&app_map); map_sim(view); break; }
+    case 57: ui_open(&app_stories); break;
+    case 58: case 59: { extern void stories_sim(int); ui_open(&app_stories); stories_sim(view); break; }
     case 15: { extern void calib_start(void); calib_start(); break; }
     case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49: case 50: { extern void mesh_sim(int); ui_open(&app_mesh); mesh_sim(view); break; }
     }

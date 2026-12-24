@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 1.7.0 — Stories: a language model on the TomTom
+
+- New **Stories** app: a tiny language model (TinyStories 15M, Llama type) makes up a story in English, word by word,
+  with the number of tokens per second. Choose a hero or type the opening. Nothing leaves the TomTom.
+- The model is `stories.dat` (8 MB), to copy to `tt-mesh-ui/` on the memory card; it is mapped, not loaded, and
+  nothing is added to the RAM in use while the app is closed.
+- The engine (`app/llm/`) only uses integers: 8-bit weights, ARMv5TE multiplies. The 32000 tokens of the original
+  model are cut down to the 5109 it really uses, which halves the work.
+- `tt-mesh-ui --llm-bench` writes a story and times it, over telnet.
+
 ## 1.6.5 — sea near the end of a coastline
 
 - mkmap: a coastline that stops inside a tile (cut by the extract's border, e.g. France at the

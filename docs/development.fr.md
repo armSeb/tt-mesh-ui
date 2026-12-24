@@ -27,6 +27,7 @@ app/                interface (binaire statique arm-none-eabi, newlib, appels sy
   map/ttmap.c       moteur de rendu vectoriel (entiers, anticrénelé), le même que sur PC
   demo/             démo « MAILLAGE » : gfx.c (rendu 8 bits), scenes.c, synth.c + song.h, demo.c
   etr/              portage d'Extreme Tux Racer : etr.c (jeu, scène), phys.c, course.c, r3d.c (rendu), snd.c, pack.c, etr_data.c
+  app_stories.c     Histoires : pages et processus qui écrit ; llm/llm.c : le modèle de langage, en entiers
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            polices générées (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           patch du firmware compagnon (UART matériel)
@@ -80,7 +81,8 @@ Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramè
 nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 33 synchro, 38 recherche),
 41 langue, 42 majuscule automatique après une réponse, 43-44 télémétrie d'un répéteur, 45-46 onglet
 Radio (Bluetooth, horloge),
-51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`),
+57-59 Histoires (première page, une histoire, début tapé ; il faut `/mnt/sdcard/tt-mesh-ui/stories.dat`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 
@@ -105,6 +107,20 @@ par un pilote automatique ; 0 = écran de départ, -1 = pause, -2 = résultats),
 comme temps = le menu. `make tuxracer ETR=chemin/etr-0.8.4` convertit les sources d'origine en `etr_data.c` et
 `out/tuxracer.dat` (magique `ETR1`, nombre d'entrées, puis nom sur 12 octets, position et taille de chacune ; sons en
 IMA ADPCM mono 22050 Hz par blocs de 1024 octets).
+
+Histoires : `make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin` produit `out/stories.dat` ; `make llmrun` puis
+`build/tools/llmrun out/stories.dat "Once upon a time" 1` exécute le même code entier sur le PC, et
+`tt-mesh-ui --llm-bench ["début" [graine]]` sur l'appareil (même texte pour la même graine, et ms par token).
+
+- `stories.dat` (magique `TLM1`) : en-tête de 64 octets (tailles, constantes, positions), tables (2^-x, SiLU, cosinus
+  des rotations), textes des tokens, puis les poids : octets `w + 128` dans l'ordre 0 2 1 3, un multiplicateur par
+  ligne, le tout aligné sur 32 octets.
+- Les activations sont des vecteurs int16 avec un exposant commun (puissance de deux) ; l'état est en int32 avec un
+  exposant fixe. Ceux de K et V viennent d'un calibrage sur des histoires écrites par le modèle flottant.
+- La dernière étape compare l'état à chaque token du vocabulaire : 9,2 des 15,2 millions de multiplications par token.
+  Ne garder que les tokens qui portent 99,95 % de la probabilité (5109 sur 32000) en laisse 7,4 millions en tout.
+- L'écriture se fait dans un processus à part (nice 5), un par histoire, arrêté quand la page se ferme et avant un
+  démontage de la carte.
 
 ## Sur l'appareil
 

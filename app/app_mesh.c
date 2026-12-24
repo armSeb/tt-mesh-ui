@@ -575,6 +575,8 @@ static lv_obj_t *make_keyboard(lv_obj_t *page, lv_obj_t *ta)
     return kb;
 }
 
+lv_obj_t *ui_keyboard(lv_obj_t *page, lv_obj_t *ta) { return make_keyboard(page, ta); }   /* for the other apps */
+
 static void ch_layout(void)
 {
     int kb_h = ch_kb && !lv_obj_has_flag(ch_kb, LV_OBJ_FLAG_HIDDEN) ? lv_obj_get_height(ch_kb) : 0;

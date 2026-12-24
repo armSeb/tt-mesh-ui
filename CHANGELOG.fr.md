@@ -2,6 +2,17 @@
 
 # Historique des versions
 
+## 1.7.0 — Histoires : un modèle de langage sur le TomTom
+
+- Nouvelle appli **Histoires** : un tout petit modèle de langage (TinyStories 15M, type Llama) invente une histoire en
+  anglais, mot après mot, avec le nombre de tokens par seconde. On choisit un héros ou on tape le début. Rien ne sort
+  du TomTom.
+- Le modèle est `stories.dat` (8 Mo), à copier dans `tt-mesh-ui/` sur la carte mémoire ; il est projeté en mémoire
+  depuis la carte, et n'occupe rien quand l'appli est fermée.
+- Le moteur (`app/llm/`) n'utilise que des entiers : poids sur 8 bits, multiplications ARMv5TE. Les 32000 tokens du
+  modèle d'origine sont réduits aux 5109 qu'il utilise vraiment, ce qui divise le travail par deux.
+- `tt-mesh-ui --llm-bench` écrit une histoire et la chronomètre, par telnet.
+
 ## 1.6.5 — mer près de la fin d'un trait de côte
 
 - mkmap : un trait de côte qui s'arrête dans une tuile (coupé par la limite de l'extrait, par

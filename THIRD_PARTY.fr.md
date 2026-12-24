@@ -23,6 +23,7 @@ ultérieure : voir [LICENSE](LICENSE). Les composants ci-dessous gardent leur pr
 | Noto Emoji (monochrome) | [google/fonts](https://github.com/google/fonts) | OFL-1.1 | `app/fonts/tt_font_emoji.c` |
 | Twemoji | [jdecked/twemoji](https://github.com/jdecked/twemoji) | images : CC BY 4.0 (© Twitter, Inc. et autres contributeurs) | `app/fonts/tt_emoji_pack.c` |
 | Extreme Tux Racer (physique, cinq pistes, textures, ciel, modèle de Tux, musique, bruitages) | 0.8.4, [SourceForge](https://sourceforge.net/projects/extremetuxracer/), `etr-0.8.4.tar.xz` SHA-256 `fa3285cc…4773e5` | GPL-2.0 ou ultérieure (© 1999-2001 Jasmin F. Patry, © 2010-2024 The Extreme Tux Racer Team ; Tux par Larry Ewing) | `app/etr/` (`etr_data.c` et `tuxracer.dat` produits par `tools/etr/mketr.py`) |
+| TinyStories 15M (poids) et `tokenizer.bin` | [karpathy/tinyllamas](https://huggingface.co/karpathy/tinyllamas) `0bd21da`, `stories15M.bin` SHA-256 `cd590644…81f49a` ; tokenizer de [karpathy/llama2.c](https://github.com/karpathy/llama2.c) | MIT (© 2023 Andrej) | `stories.dat`, produit par `tools/llm/mkstories.py` ; ni dans le dépôt ni dans `ttsystem` |
 
 Sources correspondantes : tout ce qui précède est récupéré aux révisions épinglées par
 `scripts/fetch.sh`, et toutes les modifications appliquées sont dans ce dépôt (`patches/`, `config/`).
