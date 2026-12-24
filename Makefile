@@ -128,6 +128,12 @@ stories:
 	@test -n "$(MODEL)" && test -n "$(TOKENIZER)" || { echo "usage: make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin"; exit 1; }
 	@mkdir -p $(OUT)
 	python3 -I tools/llm/mkstories.py $(MODEL) $(TOKENIZER) $(OUT)/stories.dat
+# make assistant MODEL=Supra2.5-Pro-Instruct/  ->  out/assistant.dat   (pip install numpy "tokenizers<1", ~3 min)
+# (config.json, tokenizer.json and model.safetensors of https://huggingface.co/SupraLabs/Supra2.5-Pro-Instruct, Apache-2.0)
+assistant:
+	@test -n "$(MODEL)" || { echo "usage: make assistant MODEL=Supra2.5-Pro-Instruct/"; exit 1; }
+	@mkdir -p $(OUT)
+	python3 -I tools/llm/mkchat.py $(MODEL) $(OUT)/assistant.dat
 llmrun: tools/llm/llmrun.c app/llm/llm.c app/llm/llm.h
 	@mkdir -p $(BUILD)/tools
 	$(CC) -O2 -Iapp/llm -o $(BUILD)/tools/llmrun tools/llm/llmrun.c app/llm/llm.c -lm
@@ -146,4 +152,4 @@ clean:
 distclean: clean
 	rm -rf $(SRC)
 
-.PHONY: all fetch kernel busybox ttui install release map maprender tuxracer stories llmrun clean distclean
+.PHONY: all fetch kernel busybox ttui install release map maprender tuxracer stories assistant llmrun clean distclean

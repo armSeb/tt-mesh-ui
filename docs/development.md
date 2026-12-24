@@ -27,7 +27,7 @@ app/                interface (static arm-none-eabi binary, newlib, home-made OA
   map/ttmap.c       vector renderer (integers, anti-aliased), the same as on the PC
   demo/             "MAILLAGE" demo: gfx.c (8-bit rendering), scenes.c, synth.c + song.h, demo.c
   etr/              Extreme Tux Racer port: etr.c (game, scene), phys.c, course.c, r3d.c (renderer), snd.c, pack.c, etr_data.c
-  app_stories.c     Stories: pages and the process that writes; llm/llm.c: the language model, integers only
+  app_stories.c     Stories and Assistant: pages and the process that writes; llm/llm.c: the language model, integers only
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            generated fonts (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           companion firmware patch (hardware UART)
@@ -79,7 +79,8 @@ settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map
 27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language,
 42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock),
 51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`),
-57-59 Stories (first page, a story, typed opening; needs `/mnt/sdcard/tt-mesh-ui/stories.dat`).
+57-59 Stories (first page, a story, typed opening; needs `/mnt/sdcard/tt-mesh-ui/stories.dat`),
+60-63 Assistant (first page, an answer, typed question, its answer; needs `assistant.dat`).
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:
@@ -118,6 +119,16 @@ Stories: `make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin` makes `out/
 - The last step compares the state with every token of the vocabulary: 9.2 of the 15.2 million multiplies per token.
   Keeping only the tokens that carry 99.95 % of the probability (5109 of 32000) leaves 7.4 million in all.
 - The writer is a process of its own (nice 5), one per story, killed when the page closes and before an umount.
+
+Assistant: `make assistant MODEL=Supra2.5-Pro-Instruct/` makes `out/assistant.dat` (magic `TLM2`; `llmrun` and
+`--chat-bench "question"` run it). The differences:
+
+- Weights are nibbles `w + 8`, in the order 0 2 4 6 1 3 5 7 in each word; a signed byte scales each group of 32, and a
+  multiplier each row. They are rounded with GPTQ, on the model's own answers to 75 questions.
+- A second header (96 bytes) holds the tokens around a question, the end token and the list of merges of the byte pair
+  tokenizer. q and k are normalized head by head (Qwen3). K and V are bytes: 4 MB for 256 tokens.
+- Everything must fit in RAM (36 MB mapped + 4 MB): below that, each token reads the file again from the card.
+- `mkchat.py --check` writes float logits to compare with `llmrun --logits`.
 
 ## On the device
 

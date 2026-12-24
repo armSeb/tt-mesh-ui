@@ -28,14 +28,34 @@ int main(int argc, char **argv)
         fclose(out);
         return 0;
     }
+    if(!strcmp(argv[2], "--encode")) {                      /* one text a line -> its tokens */
+        char line[1024]; uint16_t t[512];
+        while(fgets(line, sizeof(line), stdin)) {
+            line[strcspn(line, "\n")] = 0;
+            for(int i = 0, k = llm_encode(line, t, 512); i < k; i++) printf("%d ", t[i]);
+            printf("\n");
+        }
+        return 0;
+    }
     uint16_t pr[256];
-    int np = llm_encode(argv[2], pr, 256), tok = LLM_BOS, pos = 0;
+    int np = 0, npre, npost, tok = LLM_BOS, pos = 0;
+    const int32_t *tpl = llm_template(&npre, &npost);
+    for(int i = 0; i < npre; i++) pr[np++] = tpl[i];
+    np += llm_encode(argv[2], pr + np, 200);
+    for(int i = 0; i < npost; i++) pr[np++] = tpl[npre + i];
+    int k = 0;
+    if(tpl) tok = pr[k++];                                  /* no start token */
     llm_seed(argc > 3 ? atoi(argv[3]) : 1);
     clock_t t0 = clock();
     for(; pos < llm_ctx(); pos++) {
-        llm_forward(tok, pos, pos >= np, 0);
-        tok = pos < np ? pr[pos] : llm_sample(230, 230);
-        if(tok <= LLM_EOS) break;
+        llm_forward(tok, pos, k >= np, 0);
+        if(k >= np && tpl && k > np) { int w = k - np > 48 ? 48 : k - np; llm_penalty(pr + k - w, w, 36); }
+        if(k < np) { tok = pr[k++]; if(tpl) continue; }
+        else {
+            tok = tpl ? llm_sample(102, 230) : llm_sample(230, 230);
+            if(k < 256) pr[k++] = tok;
+        }
+        if(tok == llm_eos() || (!tpl && tok <= LLM_EOS)) break;
         int l; const char *p = llm_piece(tok, &l);
         fwrite(p, 1, l, stdout);
     }

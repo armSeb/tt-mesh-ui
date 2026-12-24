@@ -27,7 +27,7 @@ app/                interface (binaire statique arm-none-eabi, newlib, appels sy
   map/ttmap.c       moteur de rendu vectoriel (entiers, anticrénelé), le même que sur PC
   demo/             démo « MAILLAGE » : gfx.c (rendu 8 bits), scenes.c, synth.c + song.h, demo.c
   etr/              portage d'Extreme Tux Racer : etr.c (jeu, scène), phys.c, course.c, r3d.c (rendu), snd.c, pack.c, etr_data.c
-  app_stories.c     Histoires : pages et processus qui écrit ; llm/llm.c : le modèle de langage, en entiers
+  app_stories.c     Histoires et Assistant : pages et processus qui écrit ; llm/llm.c : le modèle de langage, en entiers
   hw.c power.c gps.c audio.c tz.c tt_util.c tt_sys.h
   fonts/            polices générées (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           patch du firmware compagnon (UART matériel)
@@ -82,7 +82,8 @@ nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 
 41 langue, 42 majuscule automatique après une réponse, 43-44 télémétrie d'un répéteur, 45-46 onglet
 Radio (Bluetooth, horloge),
 51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`),
-57-59 Histoires (première page, une histoire, début tapé ; il faut `/mnt/sdcard/tt-mesh-ui/stories.dat`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+57-59 Histoires (première page, une histoire, début tapé ; il faut `/mnt/sdcard/tt-mesh-ui/stories.dat`),
+60-63 Assistant (première page, une réponse, question tapée, sa réponse ; il faut `assistant.dat`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 
@@ -121,6 +122,18 @@ Histoires : `make stories MODEL=stories15M.bin TOKENIZER=tokenizer.bin` produit 
   Ne garder que les tokens qui portent 99,95 % de la probabilité (5109 sur 32000) en laisse 7,4 millions en tout.
 - L'écriture se fait dans un processus à part (nice 5), un par histoire, arrêté quand la page se ferme et avant un
   démontage de la carte.
+
+Assistant : `make assistant MODEL=Supra2.5-Pro-Instruct/` produit `out/assistant.dat` (magique `TLM2` ; `llmrun` et
+`--chat-bench "question"` l'exécutent). Les différences :
+
+- Les poids sont des demi-octets `w + 8`, dans l'ordre 0 2 4 6 1 3 5 7 de chaque mot ; un octet signé donne l'échelle de
+  chaque groupe de 32, et un multiplicateur celle de chaque ligne. Ils sont arrondis par GPTQ, sur les réponses du modèle
+  lui-même à 75 questions.
+- Un second en-tête (96 octets) contient les tokens qui entourent une question, le token de fin et la liste des fusions
+  du découpage par paires d'octets. q et k sont normalisés tête par tête (Qwen3). K et V sont des octets : 4 Mo pour
+  256 tokens.
+- Tout doit tenir en RAM (36 Mo projetés + 4 Mo) : sinon, chaque token relit le fichier sur la carte.
+- `mkchat.py --check` écrit les logits flottants, à comparer avec `llmrun --logits`.
 
 ## Sur l'appareil
 

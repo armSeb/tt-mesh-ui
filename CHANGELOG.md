@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 1.8.0 — Assistant: a general chat model, in 4 bits
+
+- New **Assistant** app: Supra2.5 Pro (65 million weights) answers short questions in English, on the TomTom itself.
+  It is slow and often wrong: a curiosity, not a source of information. For the XL (64 MB); the ONE has too little RAM.
+- The model is `assistant.dat` (36 MB), to copy to `tt-mesh-ui/` on the memory card. It is loaded while the question
+  is being typed.
+- Engine: 4-bit weights with a scale for every 32 (rounded with GPTQ), Qwen3 type models, context kept in bytes, and
+  the byte pair tokenizer of these models.
+- `tt-mesh-ui --chat-bench "question"` times an answer and shows the memory left, over telnet.
+
 ## 1.7.0 — Stories: a language model on the TomTom
 
 - New **Stories** app: a tiny language model (TinyStories 15M, Llama type) makes up a story in English, word by word,

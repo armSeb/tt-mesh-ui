@@ -54,6 +54,8 @@ Sources épinglées et récupérées sur GitHub (`scripts/fetch.sh`). Les serveu
 * **Histoires** : un tout petit modèle de langage (15 millions de poids) invente des histoires pour enfants, en
   anglais, sur le TomTom même, à partir d'un héros ou du début que l'on tape. Copier `stories.dat` (8 Mo,
   `make stories`) dans `tt-mesh-ui/` sur la carte. Sources : `app/llm/`.
+* **Assistant** (XL) : un petit modèle généraliste (65 millions de poids, en 4 bits) répond à des questions en anglais,
+  lentement et en se trompant souvent. Copier `assistant.dat` (36 Mo, `make assistant`) dans `tt-mesh-ui/` sur la carte.
 * **Énergie** : niveau, tension, courant de charge (broche PROG du LTC3455), consommation estimée
   sur batterie, capacité, autonomie, courbe de la dernière heure.
 * **Paramètres** : affichage (luminosité, calibration du tactile), son, veille, GPS, Bluetooth,

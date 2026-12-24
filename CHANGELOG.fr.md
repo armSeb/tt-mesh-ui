@@ -2,6 +2,17 @@
 
 # Historique des versions
 
+## 1.8.0 — Assistant : un modèle généraliste, en 4 bits
+
+- Nouvelle appli **Assistant** : Supra2.5 Pro (65 millions de poids) répond à des questions courtes, en anglais, sur le
+  TomTom même. Il est lent et se trompe souvent : une curiosité, pas une source d'information. Pour le XL (64 Mo) ; le
+  ONE n'a pas assez de RAM.
+- Le modèle est `assistant.dat` (36 Mo), à copier dans `tt-mesh-ui/` sur la carte mémoire. Il est chargé pendant que
+  l'on tape la question.
+- Moteur : poids sur 4 bits avec une échelle pour 32 (arrondis par GPTQ), modèles de type Qwen3, contexte gardé en
+  octets, et découpage en tokens par paires d'octets de ces modèles.
+- `tt-mesh-ui --chat-bench "question"` chronomètre une réponse et affiche la mémoire restante, par telnet.
+
 ## 1.7.0 — Histoires : un modèle de langage sur le TomTom
 
 - Nouvelle appli **Histoires** : un tout petit modèle de langage (TinyStories 15M, type Llama) invente une histoire en

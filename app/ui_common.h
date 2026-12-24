@@ -81,7 +81,7 @@ typedef struct app {
 
 #define APP_NAME_OF(a) TR((a)->name, (a)->name_en)
 
-extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh, app_stories;
+extern const app_t app_gps, app_map, app_sat, app_music, app_energy, app_settings, app_mesh, app_stories, app_assistant;
 
 /* navigation */
 void ui_open(const app_t *a);

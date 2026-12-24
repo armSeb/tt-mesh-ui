@@ -204,4 +204,6 @@ def main():
         np.save(a.check + '.logits.npy', np.array(r))
 
 
-main()
+
+if __name__ == '__main__':
+    main()
