@@ -798,6 +798,7 @@ void ui_sim(int view)
     case 5: ui_open(&app_energy); break;
     case 6: ui_open(&app_settings); break;
     case 7: case 11: case 12: case 13: ui_open(&app_settings); settings_sim(view); break;
+    case 64: ui_open(&app_settings); settings_sim(view); break;   /* sleep */
     case 41: ui_open(&app_settings); settings_sim(16); break;   /* language */
     case 8: quick_open(NULL); break;
     case 9: ui_power_menu(); break;

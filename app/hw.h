@@ -32,6 +32,7 @@ typedef struct {
     int etr_sound;         /* Tux Racer: 1 = music and effects */
     int etr_best[5], etr_medal[5];    /* best time (1/100 s, 0 = none) and medal (3 = gold) of each course */
     int map_mesh;          /* MeshCore nodes on the map: 0 all, 1 repeaters, 2 none */
+    int touch_wake;        /* a touch turns the screen back on */
     int lang;              /* LANG_EN / LANG_FR (i18n.h) */
 } settings_t;
 

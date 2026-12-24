@@ -116,6 +116,12 @@ static void ble_sleep_cb(lv_event_t *e)
     ui_save_soon(500);
 }
 
+static void touch_wake_cb(lv_event_t *e)
+{
+    settings.touch_wake = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    ui_save_soon(500);
+}
+
 static int idx_of(const int *t, int n, int v) { for(int i = 0; i < n; i++) if(t[i] == v) return i; return n - 1; }
 
 static void page_sleep(lv_event_t *e)
@@ -124,24 +130,25 @@ static void page_sleep(lv_event_t *e)
     lv_obj_t *l = ui_list(ui_push_page(TR("Veille", "Sleep"), 0));
     ui_list_dropdown(l, ICON_MOON, TR("Veille écran", "Screen sleep"), TR("15 s\n30 s\n1 min\n2 min\n5 min\njamais", "15 s\n30 s\n1 min\n2 min\n5 min\nnever"),
                      idx_of(scr_opts, 6, settings.screen_timeout), scr_cb);
+    ui_list_switch(l, LV_SYMBOL_EYE_OPEN, TR("Réveil par le tactile", "Wake on touch"), settings.touch_wake, touch_wake_cb);
     ui_list_dropdown(l, LV_SYMBOL_POWER, TR("Veille profonde", "Deep sleep"), TR("2 min\n5 min\n10 min\n30 min\njamais", "2 min\n5 min\n10 min\n30 min\nnever"),
                      idx_of(deep_opts, 5, settings.deep_sleep), deep_cb);
     ui_list_switch(l, LV_SYMBOL_BLUETOOTH, TR("Couper le BLE de la radio", "Radio BLE off"), settings.mesh_ble_sleep, ble_sleep_cb);
     ui_list_note(l, pm_has_long_press()
         ? TR("Bouton On/Off : appui court = écran éteint / allumé, appui long = menu Alimentation. "
-             "Toucher l'écran le rallume aussi.\nVeille profonde : écran éteint depuis le délai choisi, "
+             "Toucher l'écran le rallume aussi, si « Réveil par le tactile » est activé.\nVeille profonde : écran éteint depuis le délai choisi, "
              "sans musique ni USB. Réveil par On/Off. La radio MeshCore continue de recevoir ; "
              "son Bluetooth peut être coupé pendant la veille profonde et rallumé au réveil.",
              "On/Off button: short press = screen off / on, long press = Power menu. "
-             "Touching the screen also wakes it.\nDeep sleep: after the screen has been off for the chosen "
+             "Touching the screen also wakes it, if \"Wake on touch\" is on.\nDeep sleep: after the screen has been off for the chosen "
              "time, with no music or USB. Wake up with On/Off. The MeshCore radio keeps receiving; "
              "its Bluetooth can be turned off during deep sleep and back on at wake-up.")
         : TR("Bouton On/Off : écran éteint / allumé (appui long non disponible avec ce noyau). "
-             "Toucher l'écran le rallume aussi.\nVeille profonde : écran éteint depuis le délai choisi, "
+             "Toucher l'écran le rallume aussi, si « Réveil par le tactile » est activé.\nVeille profonde : écran éteint depuis le délai choisi, "
              "sans musique ni USB. Réveil par On/Off. La radio MeshCore continue de recevoir ; "
              "son Bluetooth peut être coupé pendant la veille profonde et rallumé au réveil.",
              "On/Off button: screen off / on (no long press with this kernel). "
-             "Touching the screen also wakes it.\nDeep sleep: after the screen has been off for the chosen "
+             "Touching the screen also wakes it, if \"Wake on touch\" is on.\nDeep sleep: after the screen has been off for the chosen "
              "time, with no music or USB. Wake up with On/Off. The MeshCore radio keeps receiving; "
              "its Bluetooth can be turned off during deep sleep and back on at wake-up."));
 }
@@ -466,6 +473,7 @@ void settings_sim(int view)
     case 12: page_display(NULL); break;
     case 13: page_time(NULL); break;
     case 16: page_lang(NULL); break;
+    case 64: page_sleep(NULL); break;
     }
 }
 
