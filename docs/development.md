@@ -80,7 +80,7 @@ settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map
 42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock),
 51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`),
 57-59 Stories (first page, a story, typed opening; needs `/mnt/sdcard/tt-mesh-ui/stories.dat`),
-60-63 Assistant (first page, an answer, typed question, its answer; needs `assistant.dat`).
+60-63 Assistant (first page, an answer, typed question, its answer; needs `assistant.dat`), 64 sleep settings.
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:

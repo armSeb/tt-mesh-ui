@@ -240,9 +240,9 @@ static void ts_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         /* drain everything that is pending, keep the latest sample */
         while(tt_read(ts_fd, &ev, sizeof(ev)) == (long)sizeof(ev)) ts_last = ev;
     }
-    /* screen off: a touch only wakes the screen, it never reaches the widgets */
+    /* screen off: a touch wakes the screen at most (setting), it never reaches the widgets */
     static int swallow;
-    if(pm_screen_off() && ts_last.pressure) { pm_wake(); swallow = 1; }
+    if(pm_screen_off() && ts_last.pressure) { if(pm_touch_wakes()) pm_wake(); swallow = 1; }
     if(swallow) {
         if(!ts_last.pressure) swallow = 0;
         data->state = LV_INDEV_STATE_RELEASED;

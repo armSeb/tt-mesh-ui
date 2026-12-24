@@ -102,6 +102,7 @@ void pm_init(lv_display_t *d)
 }
 
 int pm_screen_off(void) { return screen_off; }
+int pm_touch_wakes(void) { return settings.touch_wake || hw_fd < 0; }   /* no On/Off button: nothing else would */
 
 void pm_sleep_screen(void)
 {

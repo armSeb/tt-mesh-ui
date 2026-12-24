@@ -83,7 +83,7 @@ nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 
 Radio (Bluetooth, horloge),
 51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`),
 57-59 Histoires (première page, une histoire, début tapé ; il faut `/mnt/sdcard/tt-mesh-ui/stories.dat`),
-60-63 Assistant (première page, une réponse, question tapée, sa réponse ; il faut `assistant.dat`). `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+60-63 Assistant (première page, une réponse, question tapée, sa réponse ; il faut `assistant.dat`), 64 réglages de veille. `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 

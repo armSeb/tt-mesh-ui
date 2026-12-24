@@ -33,7 +33,7 @@ void stories_shutdown(void);           /* app_stories.c: same reason as mapr_shu
 #define CFG_OLD_SD    "/mnt/sdcard/opentom/ttui.cfg"
 
 /* tz 2 = Europe/Paris, see tz.c */
-settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1, 1, 0, .etr_sound = 1 };
+settings_t settings = { 70, 70, 1, "/mnt/sdcard", 60, 10, 1, 0, 2, 1, 1, 0, .etr_sound = 1, .touch_wake = 1 };
 static int pwm_fd = -1, bat_fd = -1, adc_fd = -1;
 static unsigned long bat_ioctl = IOR_BATTERY_STATUS_8;
 
@@ -189,6 +189,7 @@ static int parse_cfg(const char *path)
         else if(!strncmp(p, "tz_dst=", 7)) settings.tz_auto_dst = atoi(p + 7);
         else if(!strncmp(p, "mesh_sound=", 11)) settings.mesh_sound = atoi(p + 11);
         else if(!strncmp(p, "mesh_gps=", 9)) settings.mesh_gps = atoi(p + 9);
+        else if(!strncmp(p, "touch_wake=", 11)) settings.touch_wake = atoi(p + 11);
         else if(!strncmp(p, "mesh_ble_sleep=", 15)) settings.mesh_ble_sleep = atoi(p + 15);
         else if(!strncmp(p, "map_mesh=", 9)) settings.map_mesh = atoi(p + 9);
         else if(!strncmp(p, "etr_sound=", 10)) settings.etr_sound = atoi(p + 10);
@@ -252,10 +253,10 @@ void hw_settings_save(void)
     char buf[800];
     int n = snprintf(buf, sizeof(buf), "backlight=%d\nvolume=%d\nusb_net=%d\nscreen_timeout=%d\ndeep_sleep=%d\n"
                      "gps=%d\nbluetooth=%d\ntz=%d\ntz_dst=%d\nmesh_sound=%d\nmesh_gps=%d\nmesh_ble_sleep=%d\nmap_mesh=%d\n"
-                     "etr_sound=%d\netr_best=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d\nlang=%s\nmusic_dir=%s\n",
+                     "touch_wake=%d\netr_sound=%d\netr_best=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d\nlang=%s\nmusic_dir=%s\n",
                      settings.backlight, settings.volume, settings.usb_debug,
                      settings.screen_timeout, settings.deep_sleep, settings.gps_on, settings.bt_on,
-                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.mesh_ble_sleep, settings.map_mesh, settings.etr_sound,
+                     settings.tz, settings.tz_auto_dst, settings.mesh_sound, settings.mesh_gps, settings.mesh_ble_sleep, settings.map_mesh, settings.touch_wake, settings.etr_sound,
 #define EB(i) settings.etr_best[i], settings.etr_medal[i]
                      EB(0), EB(1), EB(2), EB(3), EB(4),
                      settings.lang == LANG_FR ? "fr" : "en", settings.music_dir);

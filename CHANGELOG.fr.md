@@ -2,6 +2,10 @@
 
 # Historique des versions
 
+## 1.8.1 — réveil par le tactile désactivable
+
+- Paramètres › Veille › **Réveil par le tactile** : désactivé, seul le bouton On/Off rallume l'écran. Activé par défaut.
+
 ## 1.8.0 — Assistant : un modèle généraliste, en 4 bits
 
 - Nouvelle appli **Assistant** : Supra2.5 Pro (65 millions de poids) répond à des questions courtes, en anglais, sur le

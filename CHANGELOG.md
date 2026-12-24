@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 1.8.1 — Wake on touch can be turned off
+
+- Settings › Sleep › **Wake on touch**: when off, only the On/Off button turns the screen back on. On by default.
+
 ## 1.8.0 — Assistant: a general chat model, in 4 bits
 
 - New **Assistant** app: Supra2.5 Pro (65 million weights) answers short questions in English, on the TomTom itself.
