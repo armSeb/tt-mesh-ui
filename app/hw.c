@@ -9,6 +9,8 @@
 #include "i18n.h"
 #include "audio.h"
 #include "map_proc.h"
+
+void stories_shutdown(void);           /* app_stories.c: same reason as mapr_shutdown() */
 #include "gps.h"
 #include "tt_sys.h"
 #include <string.h>
@@ -299,6 +301,7 @@ int hw_launch_ttn(void)
     extern char **tt_envp;
     audio_shutdown();
     mapr_shutdown();                  /* frees its memory and the open map file (umount) */
+    stories_shutdown();
     hw_settings_save();
     tt_sync();
     hw_backlight_set(settings.backlight);
@@ -321,6 +324,7 @@ void hw_restart_ui(void)
     if(sim_mode) return;
     audio_shutdown();
     mapr_shutdown();
+    stories_shutdown();
     hw_settings_save();
     tt_sync();
     int keep = gps_fd();
@@ -359,6 +363,7 @@ void hw_power(int reboot)
     }
     audio_shutdown();
     mapr_shutdown();                  /* frees its memory and the open map file (umount) */
+    stories_shutdown();
     hw_settings_save();
     tt_sync();
     tt_umount2("/mnt/sdcard", 0);

@@ -50,6 +50,11 @@ Sources are pinned and fetched from GitHub (`scripts/fetch.sh`). TomTom's GPL se
 * **Tux Racer**: a port of Extreme Tux Racer with its five classic courses, music and sounds, driven with one
   finger. Bunny Hill is built in; copy `tuxracer.dat` to `tt-mesh-ui/` on the card for the rest.
   Sources: `app/etr/`.
+* **Stories**: a tiny language model (15 million weights) makes up children's stories in English, on the TomTom
+  itself, from a hero or from the opening you type. Copy `stories.dat` (8 MB, `make stories`) to `tt-mesh-ui/`
+  on the card. Sources: `app/llm/`.
+* **Assistant** (XL): a small general chat model (65 million weights, in 4 bits) answers questions in English, slowly
+  and often wrongly. Copy `assistant.dat` (36 MB, `make assistant`) to `tt-mesh-ui/` on the card.
 * **Energy**: level, voltage, charge current (LTC3455 PROG pin), estimated draw on battery,
   capacity, runtime, last hour graph.
 * **Settings**: display (brightness, touch calibration), sound, sleep, GPS, Bluetooth,

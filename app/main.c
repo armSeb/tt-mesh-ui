@@ -435,6 +435,14 @@ int main(int argc, char **argv)
         extern int etr_bench(int w, int h, int course);
         return etr_bench(argc > 2 ? atoi(argv[2]) : 480, argc > 3 ? atoi(argv[3]) : 272, argc > 4 ? atoi(argv[4]) : 0);
     }
+    if(argc > 1 && !strcmp(argv[1], "--llm-bench")) {  /* --llm-bench ["opening" [seed]]: a story and its speed */
+        extern int stories_bench(int is_chat, const char *opening, int seed);
+        return stories_bench(0, argc > 2 ? argv[2] : "Once upon a time", argc > 3 ? atoi(argv[3]) : 1);
+    }
+    if(argc > 1 && !strcmp(argv[1], "--chat-bench")) { /* --chat-bench ["question" [seed]]: the same with the assistant */
+        extern int stories_bench(int is_chat, const char *opening, int seed);
+        return stories_bench(1, argc > 2 ? argv[2] : "What is the capital of France?", argc > 3 ? atoi(argv[3]) : 1);
+    }
     if(argc > 3 && !strcmp(argv[1], "--render"))       /* --render in.xm out.raw seconds */
         return audio_render_test(argv[2], argv[3], argc > 4 ? argv[4][0] - '0' : 5);
 
