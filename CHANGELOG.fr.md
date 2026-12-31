@@ -2,6 +2,14 @@
 
 # Historique des versions
 
+## 1.8.2 — Nouvelle documentation, en images
+
+- Documentation réécrite, en anglais et en français : installation, guide d'utilisation, messages MeshCore, cartes,
+  compilation, avec des images de la vraie interface. L'archive des releases la contient désormais.
+- `tools/screenshots.py` refait toutes les images avec le simulateur.
+- Simulateur : batterie avec une heure d'historique, messages d'exemple dans la langue de l'interface, position GPS
+  lue dans un fichier. Rien ne change sur l'appareil.
+
 ## 1.8.1 — réveil par le tactile désactivable
 
 - Paramètres › Veille › **Réveil par le tactile** : désactivé, seul le bouton On/Off rallume l'écran. Activé par défaut.

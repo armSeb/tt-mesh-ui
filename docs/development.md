@@ -3,7 +3,7 @@
 # Development
 
 How the project is built, how to test it without a device, and what to know before changing the
-interface. The short rules are in [CLAUDE.md](../CLAUDE.md).
+interface. The short rules are in [CLAUDE.md](../CLAUDE.md). To compile: [Building](building.md).
 
 ## Layout
 
@@ -32,7 +32,7 @@ app/                interface (static arm-none-eabi binary, newlib, home-made OA
   fonts/            generated fonts (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           companion firmware patch (hardware UART)
 tools/              mkttimage (TTBL signature), mkinitramfs.py, ttsystem_extract.py, mkfonts.sh,
-                    mkemoji.py, shot.py, fake_radio.py, mkmap/ (maps)
+                    mkemoji.py, shot.py, screenshots.py (docs), fake_radio.py, mkmap/ (maps)
 docker/             reproducible build environment
 .github/workflows/  build on every push, release on a vX.Y.Z tag
 ```
@@ -73,14 +73,25 @@ macro), add the value to `hw.c` (`lang=`) and a row to Settings › Language.
     qemu-arm build/app/tt-mesh-ui --lang en --sim fb.raw <view> [module.xm] [vis]
     python3 tools/shot.py fb.raw screenshot.png
 
-Views: 0 desktop, 1 grid, 2 GPS, 3 satellites, 4 music, 5 energy, 6 settings, 7 about, 8 quick
-settings, 9 power, 10 files, 11 time zones, 12 display, 13 date and time, 14 map, 15 calibration,
-16-40 MeshCore (17 contacts, 18 repeaters, 20 keyboard, 23 Radio tab, 24 node details, 26 regions,
-27 accents, 28 digits, 29 quick messages, 30-32 channels, 33 sync, 38 search), 41 language,
-42 automatic capital after a reply, 43-44 telemetry of a repeater, 45-46 Radio tab (Bluetooth, clock),
-51-56 MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`),
-57-59 Stories (first page, a story, typed opening; needs `/mnt/sdcard/tt-mesh-ui/stories.dat`),
-60-63 Assistant (first page, an answer, typed question, its answer; needs `assistant.dat`), 64 sleep settings.
+| Views | What they show |
+|---|---|
+| 0, 1 | desktop, app grid |
+| 2, 3, 4, 5 | GPS, satellites, music, energy |
+| 6, 7, 11, 12, 13, 41, 64 | settings: list, about, time zones, display, date and time, language, sleep |
+| 8, 9, 10, 15 | quick settings, Power menu, music files, touch calibration |
+| 14 | map |
+| 16, 17, 18, 23 | MeshCore tabs: chats, contacts, repeaters, radio |
+| 19, 21, 25 | a channel, a message being sent, private messages with retries |
+| 20, 22, 27, 28, 29, 35, 42 | keyboard: letters, flags, accents, digits, quick messages, emoji, automatic capital |
+| 24, 43, 44 | node details, telemetry of a repeater (44: scrolled down) |
+| 26, 30, 31 | regions, a channel with its region, page of a channel |
+| 32, 33, 34, 38, 39 | new messages line, sync, older messages, search, repeaters in range |
+| 45, 46 | Radio tab: Bluetooth, clock |
+| 36, 37, 40, 47-50 | live tests against the fake radio: regions, channel, range, telemetry, deep sleep |
+| 51-56 | MeshCore nodes on the map (fake radio with `--map LAT,LON`, inside the `.ttm`) |
+| 57, 58, 59 | Stories: first page, a story, typed opening (needs `stories.dat`) |
+| 60, 61, 62, 63 | Assistant: first page, an answer, typed question, its answer (needs `assistant.dat`) |
+
 `--lang en|fr` forces the language (otherwise English: there is no configuration on the PC).
 
 The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a fake radio:
@@ -89,7 +100,8 @@ The Map view looks for `.ttm` files in the host's `/mnt/sdcard`. MeshCore with a
     qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
 
 `fake_radio.py --map LAT,LON` (40 nodes around a point), `--many N` (slow sync), `--lost T` (messages received during sleep),
-`/tmp/mc-sim-resume` (fake wake-up), `/tmp/mc-sim-ms` (simulator run time).
+`/tmp/mc-sim-resume` (fake wake-up), `/tmp/mc-sim-ms` (simulator run time), `/tmp/mc-sim-nmea` (NMEA sentences: another
+GPS position).
 
 Other tools: `tt-mesh-ui --render module.xm out.raw 9` (audio decoding),
 `tt-mesh-ui --map-bench map.ttm 16 <lon> <lat>` (rendering time, on the device),
@@ -130,6 +142,15 @@ Assistant: `make assistant MODEL=Supra2.5-Pro-Instruct/` makes `out/assistant.da
 - Everything must fit in RAM (36 MB mapped + 4 MB): below that, each token reads the file again from the card.
 - `mkchat.py --check` writes float logits to compare with `llmrun --logits`.
 
+## Pictures of the documentation
+
+    make ttui && python3 tools/screenshots.py            # all of them, both languages, about 2 minutes
+    python3 tools/screenshots.py --only map,settings     # only these
+
+The simulator draws them into `docs/images/en` and `docs/images/fr`: run it again after changing a screen, look at the
+result, and commit it with the change. The files it needs in `/mnt/sdcard` are listed at the top of the script; a
+picture whose file is missing is left as it was. A new picture is one more line in its `SHOTS` table.
+
 ## On the device
 
 - The USB network starts before the UI (unless `usb_net=0`): `telnet 192.168.2.10`.
@@ -139,6 +160,8 @@ Assistant: `make assistant MODEL=Supra2.5-Pro-Instruct/` makes `out/assistant.da
 - `/etc/rc` restarts the UI if it stops.
 
 ## Vector maps
+
+Making a map is explained in [maps.md](maps.md); here is how it works.
 
 - `tools/mkmap/mkmap.py`: pbf → classes (`classes.py`), sea rebuilt from `natural=coastline`, Mercator
   projection, simplification per zoom, 256 px tiles cut as a quadtree, int16 coordinates in 1/16 px as
@@ -213,4 +236,4 @@ Assistant: `make assistant MODEL=Supra2.5-Pro-Instruct/` makes `out/assistant.da
 ## Delivering
 
 Bump `VERSION`, build, test in the simulator (both screen sizes, both languages), add an entry to
-`CHANGELOG.md` and `CHANGELOG.fr.md`. A `vX.Y.Z` tag on `main` publishes the release.
+`CHANGELOG.md` and `CHANGELOG.fr.md`, and take the pictures of the documentation again if a screen changed. A `vX.Y.Z` tag on `main` publishes the release.

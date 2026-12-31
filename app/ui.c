@@ -795,7 +795,7 @@ void ui_sim(int view)
     case 2: ui_open(&app_gps); break;
     case 3: ui_open(&app_sat); break;
     case 4: ui_open(&app_music); break;
-    case 5: ui_open(&app_energy); break;
+    case 5: { extern void energy_sim(void); ui_open(&app_energy); energy_sim(); break; }
     case 6: ui_open(&app_settings); break;
     case 7: case 11: case 12: case 13: ui_open(&app_settings); settings_sim(view); break;
     case 64: ui_open(&app_settings); settings_sim(view); break;   /* sleep */

@@ -308,12 +308,12 @@ static int fb_init_sim(const char *path)
 
 /* canned NMEA for the simulator (Landes, 3D fix, 9 satellites) */
 static const char *sim_nmea =
-    "$GPGGA,103512.000,4353.6210,N,00049.8730,W,1,07,1.1,62.4,M,49.6,M,,0000*73\r\n"
+    "$GPGGA,093512.000,4353.6210,N,00049.8730,W,1,07,1.1,62.4,M,49.6,M,,0000*7B\r\n"
     "$GPGSA,A,3,02,05,12,13,15,18,25,,,,,,1.9,1.1,1.5*32\r\n"
     "$GPGSV,3,1,09,02,45,054,42,05,21,288,35,12,67,233,44,13,12,040,28*7B\r\n"
     "$GPGSV,3,2,09,15,30,140,39,18,55,315,41,25,40,190,37,29,08,098,18*76\r\n"
     "$GPGSV,3,3,09,31,05,340,*40\r\n"
-    "$GPRMC,103512.000,A,4353.6210,N,00049.8730,W,47.25,212.4,141226,,,A*7E\r\n";
+    "$GPRMC,093512.000,A,4353.6210,N,00049.8730,W,47.25,212.4,151226,,,A*77\r\n";
 
 /* LVGL draw buffer: half a screen (malloc'd once the screen size is known) */
 static uint8_t *draw_buf;
@@ -471,7 +471,10 @@ int main(int argc, char **argv)
     mc_init();
     if(!settings.gps_on) hw_gps_enable(0);
     if(sim_mode) {
-        gps_feed(sim_nmea, strlen(sim_nmea));
+        static char nmea[1024];           /* /tmp/mc-sim-nmea: another position */
+        int nn = tt_read_file("/tmp/mc-sim-nmea", nmea, sizeof(nmea));
+        if(nn > 0) { gps_feed(nmea, nn); gps_feed("\r\n", 2); } else gps_feed(sim_nmea, strlen(sim_nmea));
+        strcpy(gps.status, TR("position 3D (GL)", "3D position (GL)"));
         extern int64_t tz_sim_time; tz_sim_time = 1797327312LL;   /* 2026-12-15 09:35:12 UTC */
         if(!mc_sim_dev()) mc_sim();   /* /tmp/mc-sim-dev names a pty: talk to tools/fake_radio.py */
     }

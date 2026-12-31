@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 1.8.2 — New documentation, with pictures
+
+- Documentation written again, in English and French: installation, user guide, MeshCore messages, maps, building, with
+  pictures of the real interface. The release archive now contains it.
+- `tools/screenshots.py` takes all the pictures again from the simulator.
+- Simulator: battery with an hour of history, sample messages in the language of the interface, GPS position from a
+  file. Nothing changes on the device.
+
 ## 1.8.1 — Wake on touch can be turned off
 
 - Settings › Sleep › **Wake on touch**: when off, only the On/Off button turns the screen back on. On by default.

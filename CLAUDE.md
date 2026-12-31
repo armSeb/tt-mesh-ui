@@ -45,7 +45,8 @@ languages for anything you change on screen.
 - **Bump `VERSION`** for every change that reaches a device, and add a line to both `CHANGELOG.md`
   and `CHANGELOG.fr.md`.
 - **Documentation is bilingual**: every `.md` has an English file and a `.fr.md` twin (this file
-  excepted); change both.
+  excepted); change both. Its pictures (`docs/images/`) come from `tools/screenshots.py`: take them
+  again when a screen changes, never edit them by hand.
 - New third-party code or assets: record source, revision and licence in `THIRD_PARTY.md` and
   `THIRD_PARTY.fr.md`. tt-mesh-ui's own code is GPL-2.0-or-later.
 - Never put personal e-mail addresses in commits, code or docs.
@@ -56,4 +57,6 @@ languages for anything you change on screen.
   `app/mc.c` MeshCore protocol and storage, `app/app_mesh.c` its screens.
 - `app/map/ttmap.c` map renderer shared with the PC tool `tools/mkmap/maprender.c` (bit-identical).
 - `rootfs/etc/rc` boot script; `patches/kernel/` kernel changes; `config/` kernel and BusyBox configs.
+- `docs/` installation, user-guide, messaging (MeshCore app), meshcore (the radio), maps, building,
+  hardware, development.
 - `meshcore/` patch for the companion radio firmware (MIT, like MeshCore).

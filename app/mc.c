@@ -2004,48 +2004,52 @@ void mc_sim(void)
     memcpy(s + 58, "TomTom XL", 9);
     on_frame(s, 67);
     uint32_t t = 1797327312u;
-    sim_contact("Relais Mont-de-Marsan", MC_T_REPEATER, 0, 0x10, 43890000, -500000, t - 600);
-    sim_contact("Répéteur Dax", MC_T_REPEATER, 0x42, 0x20, 43710000, -1050000, t - 7200);
+    sim_contact(TR("Relais Mont-de-Marsan", "Oak Hill repeater"), MC_T_REPEATER, 0, 0x10, 43890000, -500000, t - 600);
+    sim_contact(TR("Répéteur Dax", "Harbour repeater"), MC_T_REPEATER, 0x42, 0x20, 43710000, -1050000, t - 7200);
     sim_contact("Alice", MC_T_CHAT, 1, 0x30, 0, 0, t - 300);
     sim_contact("Bob 📡", MC_T_CHAT, -1, 0x40, 44000000, -600000, t - 90000);
-    sim_contact("Salon Landes", MC_T_ROOM, 0x43, 0x50, 0, 0, t - 3600);
+    sim_contact(TR("Salon Landes", "Valley room"), MC_T_ROOM, 0x43, 0x50, 0, 0, t - 3600);
     f[0] = RESP_END_OF_CONTACTS; on_frame(f, 5);
     sim_chan(0, "Public");
-    sim_chan(1, "#landes");
+    sim_chan(1, TR("#landes", "#valley"));
     sim_chan(2, "#test");
-    sim_cmsg(0, t - 3000, 0x43, "Alice: Bonjour à tous, quelqu'un reçoit depuis Dax ?");
-    sim_cmsg(0, t - 2900, 0x42, "Bob 📡: Oui, 2 sauts via le relais, signal correct");
-    sim_cmsg(0, t - 1200, 0xFF, "Carole: Test depuis la côte, à plus tard");
-    sim_cmsg(1, t - 600, 2, "Alice: Rendez-vous samedi au marché ?");
-    sim_cmsg(0, t - 500, 0x41, "Bob 📡: En famille 👨‍👩‍👧 à la fête 🏳️‍🌈 du village 🇫🇷, table 4️⃣ 👍🏽");
+    sim_cmsg(0, t - 3000, 0x43, TR("Alice: Bonjour à tous, quelqu'un reçoit depuis Dax ?", "Alice: Hello all, does anyone copy from the harbour?"));
+    sim_cmsg(0, t - 2900, 0x42, TR("Bob 📡: Oui, 2 sauts via le relais, signal correct", "Bob 📡: Yes, 2 hops through the repeater, good signal"));
+    sim_cmsg(0, t - 1200, 0xFF, TR("Carole: Test depuis la côte, à plus tard", "Carole: Test from the coast, see you later"));
+    sim_cmsg(1, t - 600, 2, TR("Alice: Rendez-vous samedi au marché ?", "Alice: Meet at the market on Saturday?"));
+    sim_cmsg(0, t - 500, 0x41, TR("Bob 📡: En famille 👨‍👩‍👧 à la fête 🏳️‍🌈 du village 🇫🇷, table 4️⃣ 👍🏽",
+                             "Bob 📡: With the family 👨‍👩‍👧 at the village fair 🏳️‍🌈 🇬🇧, table 4️⃣ 👍🏽"));
     mc_conv_t c = { 0, 0, { 0 } };
-    mc_send_text(&c, "Reçu fort et clair depuis le TomTom 👍");
+    mc_send_text(&c, TR("Reçu fort et clair depuis le TomTom 👍", "Loud and clear on the TomTom 👍"));
     { mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - 1) % MC_MAX_MSGS]; m->repeats = 3; m->rep_hops = 1; m->rep_snr4 = 24; }
-    mc.region_ok = 1; strcpy(mc.region, "landes");
+    mc.region_ok = 1; strcpy(mc.region, TR("landes", "valley"));
     mc.channels[1].unread = 1;
     mc.contacts[2].heard = t - 120;
     mc.batt_mv = 4012;
-    sim_cmsg(0, t - 30, 1, "Alice: Super, ça marche aussi en UART !");
+    sim_cmsg(0, t - 30, 1, TR("Alice: Super, ça marche aussi en UART !", "Alice: Great, it works over UART too!"));
     mc.channels[0].unread = 0;
     /* regions: the radio's, announced by repeaters, heard */
     int r;
-    r = mc_region_add("landes", MC_RG_RADIO | MC_RG_REPEATER); mc.regions[r].nrep = 3; mc.regions[r].heard = 12;
-    r = mc_region_add("fr", MC_RG_REPEATER); mc.regions[r].nrep = 5; mc.regions[r].heard = 41;
-    r = mc_region_add("bearn", MC_RG_HEARD); mc.regions[r].heard = 2;
+    r = mc_region_add(TR("landes", "valley"), MC_RG_RADIO | MC_RG_REPEATER); mc.regions[r].nrep = 3; mc.regions[r].heard = 12;
+    r = mc_region_add(TR("fr", "uk"), MC_RG_REPEATER); mc.regions[r].nrep = 5; mc.regions[r].heard = 41;
+    r = mc_region_add(TR("bearn", "coast"), MC_RG_HEARD); mc.regions[r].heard = 2;
     mc.disc_total = 2; mc.disc_done = 2; mc.disc_answers = 2;
-    mc_set_chan_region(1, "landes");
+    mc_set_chan_region(1, TR("landes", "valley"));
     for(int i = 0; i < mc.nmsgs; i++) {
         mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - mc.nmsgs + i) % MC_MAX_MSGS];
         if(!m->out && !m->conv.is_dm) m->region = m->conv.chan == 1 ? 2 : m->hops == 0x42 ? MC_REG_OTHER : 3;
     }
     /* a long conversation, partly unread */
     static const char *const who[] = { "Alice", "Bob 📡", "Carole", "David" };
+    static const char *const say_en[] = { "Does anyone hear the harbour repeater?", "Yes, 2 hops, good SNR 👍",
+        "Range test from the beach 🌊", "Got it, thanks!", "Putting up a solar repeater this weekend ☀",
+        "Which antenna?", "A 868 MHz 5 dBi, on the roof", "Received fine from Oak Hill" };
     static const char *const say[] = { "Quelqu'un capte le relais de Dax ?", "Oui, 2 sauts, SNR correct 👍",
         "Test de portée depuis la plage 🌊", "Reçu, merci !", "Je monte un répéteur solaire ce week-end ☀",
         "Quelle antenne ?", "Une 868 MHz 5 dBi, sur le toit", "Bien reçu depuis Mont-de-Marsan" };
     for(int i = 0; i < 90; i++) {
         char b[160];
-        snprintf(b, sizeof(b), "%s: %s (%d)", who[i % 4], say[i % 8], i + 1);
+        snprintf(b, sizeof(b), "%s: %s (%d)", who[i % 4], TR(say, say_en)[i % 8], i + 1);
         sim_cmsg(2, t - 200000 + i * 2100, i % 3, b);
         mc_msg_t *m = &msgs[(mhead + MC_MAX_MSGS - 1) % MC_MAX_MSGS];
         m->region = i % 5 == 0 ? MC_REG_OTHER : 3;
