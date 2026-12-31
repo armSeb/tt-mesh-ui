@@ -45,7 +45,8 @@ static int pressing, long_fired, wait_release;
 static void (*long_press_cb)(void);
 
 void pm_set_long_press_cb(void (*cb)(void)) { long_press_cb = cb; }
-int pm_has_long_press(void) { return (hw_status & ONOFF_HELD_SUPPORTED) != 0; }
+extern int sim_mode;
+int pm_has_long_press(void) { return sim_mode || (hw_status & ONOFF_HELD_SUPPORTED) != 0; }
 
 static void write_str(const char *path, const char *s)
 {

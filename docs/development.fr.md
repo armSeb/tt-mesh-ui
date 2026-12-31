@@ -3,7 +3,7 @@
 # Développement
 
 Comment le projet est construit, comment le tester sans appareil, et ce qu'il faut savoir avant de
-modifier l'interface. Les règles courtes sont dans [CLAUDE.md](../CLAUDE.md).
+modifier l'interface. Les règles courtes sont dans [CLAUDE.md](../CLAUDE.md). Pour compiler : [Compilation](building.fr.md).
 
 ## Arborescence
 
@@ -32,7 +32,7 @@ app/                interface (binaire statique arm-none-eabi, newlib, appels sy
   fonts/            polices générées (tools/mkfonts.sh, tools/mkemoji.py)
 meshcore/           patch du firmware compagnon (UART matériel)
 tools/              mkttimage (signature TTBL), mkinitramfs.py, ttsystem_extract.py, mkfonts.sh,
-                    mkemoji.py, shot.py, fake_radio.py, mkmap/ (cartes)
+                    mkemoji.py, shot.py, screenshots.py (doc), fake_radio.py, mkmap/ (cartes)
 docker/             environnement de compilation reproductible
 .github/workflows/  compilation à chaque push, release sur tag vX.Y.Z
 ```
@@ -75,15 +75,26 @@ N arguments), ajouter la clé dans `hw.c` (`lang=`) et une ligne dans Paramètre
     qemu-arm build/app/tt-mesh-ui --lang fr --sim fb.raw <vue> [module.xm] [vis]
     python3 tools/shot.py fb.raw capture.png
 
-Vues : 0 bureau, 1 grille, 2 GPS, 3 satellites, 4 musique, 5 énergie, 6 paramètres, 7 à propos,
-8 réglages rapides, 9 alimentation, 10 fichiers, 11 fuseaux, 12 affichage, 13 date et heure, 14 carte,
-15 calibration, 16-40 MeshCore (17 contacts, 18 relais, 20 clavier, 23 onglet Radio, 24 fiche d'un
-nœud, 26 régions, 27 accents, 28 chiffres, 29 messages rapides, 30-32 canaux, 33 synchro, 38 recherche),
-41 langue, 42 majuscule automatique après une réponse, 43-44 télémétrie d'un répéteur, 45-46 onglet
-Radio (Bluetooth, horloge),
-51-56 nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`),
-57-59 Histoires (première page, une histoire, début tapé ; il faut `/mnt/sdcard/tt-mesh-ui/stories.dat`),
-60-63 Assistant (première page, une réponse, question tapée, sa réponse ; il faut `assistant.dat`), 64 réglages de veille. `--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
+| Vues | Contenu |
+|---|---|
+| 0, 1 | bureau, grille d'applications |
+| 2, 3, 4, 5 | GPS, satellites, musique, énergie |
+| 6, 7, 11, 12, 13, 41, 64 | paramètres : liste, à propos, fuseaux, affichage, date et heure, langue, veille |
+| 8, 9, 10, 15 | réglages rapides, menu Alimentation, fichiers musicaux, calibration du tactile |
+| 14 | carte |
+| 16, 17, 18, 23 | onglets MeshCore : discussions, contacts, relais, radio |
+| 19, 21, 25 | un canal, un message en cours d'envoi, messages privés avec nouveaux essais |
+| 20, 22, 27, 28, 29, 35, 42 | clavier : lettres, drapeaux, accents, chiffres, messages rapides, emojis, majuscule automatique |
+| 24, 43, 44 | détails d'un nœud, télémétrie d'un répéteur (44 : suite) |
+| 26, 30, 31 | régions, un canal avec sa région, page d'un canal |
+| 32, 33, 34, 38, 39 | trait des nouveaux messages, synchro, anciens messages, recherche, relais à portée |
+| 45, 46 | onglet Radio : Bluetooth, horloge |
+| 36, 37, 40, 47-50 | essais en direct avec la fausse radio : régions, canal, portée, télémétrie, veille profonde |
+| 51-56 | nœuds MeshCore sur la carte (fausse radio avec `--map LAT,LON`, dans la zone du `.ttm`) |
+| 57, 58, 59 | Histoires : première page, une histoire, début tapé (il faut `stories.dat`) |
+| 60, 61, 62, 63 | Assistant : première page, une réponse, question tapée, sa réponse (il faut `assistant.dat`) |
+
+`--lang en|fr` force la langue (sinon : anglais, aucune configuration sur le PC).
 
 La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore avec une fausse radio :
 
@@ -91,7 +102,8 @@ La vue Carte cherche les `.ttm` dans `/mnt/sdcard` de la machine hôte. MeshCore
     qemu-arm build/app/tt-mesh-ui --sim fb.raw 16
 
 `fake_radio.py --map LAT,LON` (40 nœuds autour d'un point), `--many N` (synchro lente), `--lost T` (messages reçus pendant une veille),
-`/tmp/mc-sim-resume` (faux réveil), `/tmp/mc-sim-ms` (durée du simulateur).
+`/tmp/mc-sim-resume` (faux réveil), `/tmp/mc-sim-ms` (durée du simulateur), `/tmp/mc-sim-nmea` (trames NMEA : une autre
+position GPS).
 
 Autres outils : `tt-mesh-ui --render module.xm out.raw 9` (décodage audio),
 `tt-mesh-ui --map-bench carte.ttm 16 <lon> <lat>` (temps de rendu, sur l'appareil),
@@ -135,6 +147,16 @@ Assistant : `make assistant MODEL=Supra2.5-Pro-Instruct/` produit `out/assistant
 - Tout doit tenir en RAM (36 Mo projetés + 4 Mo) : sinon, chaque token relit le fichier sur la carte.
 - `mkchat.py --check` écrit les logits flottants, à comparer avec `llmrun --logits`.
 
+## Images de la documentation
+
+    make ttui && python3 tools/screenshots.py            # toutes, dans les deux langues, environ 2 minutes
+    python3 tools/screenshots.py --only map,settings     # celles-ci seulement
+
+Le simulateur les dessine dans `docs/images/en` et `docs/images/fr` : relancer le script après avoir modifié un écran,
+regarder le résultat, et le committer avec la modification. Les fichiers à mettre dans `/mnt/sdcard` sont listés en tête
+du script ; une image dont le fichier manque est laissée telle quelle. Une nouvelle image est une ligne de plus dans la
+table `SHOTS`.
+
 ## Sur l'appareil
 
 - Le réseau USB démarre avant l'UI (sauf `usb_net=0`) : `telnet 192.168.2.10`.
@@ -144,6 +166,8 @@ Assistant : `make assistant MODEL=Supra2.5-Pro-Instruct/` produit `out/assistant
 - `/etc/rc` relance l'UI si elle s'arrête.
 
 ## Cartes vectorielles
+
+Faire une carte est expliqué dans [maps.fr.md](maps.fr.md) ; voici comment cela marche.
 
 - `tools/mkmap/mkmap.py` : pbf → classes (`classes.py`), mer reconstruite depuis `natural=coastline`,
   projection Mercator, simplification par zoom, tuiles de 256 px découpées en quadtree, coordonnées
@@ -223,4 +247,4 @@ Assistant : `make assistant MODEL=Supra2.5-Pro-Instruct/` produit `out/assistant
 ## Livrer
 
 Monter `VERSION`, compiler, tester dans le simulateur (les deux tailles d'écran, les deux langues),
-ajouter une entrée à `CHANGELOG.md` et `CHANGELOG.fr.md`. Un tag `vX.Y.Z` sur `main` publie la release.
+ajouter une entrée à `CHANGELOG.md` et `CHANGELOG.fr.md`, et refaire les images de la documentation si un écran a changé. Un tag `vX.Y.Z` sur `main` publie la release.

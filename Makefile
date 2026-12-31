@@ -92,10 +92,10 @@ $(OUT)/ttsystem: $(BUILD)/initramfs.cpio.gz $(ZIMAGE) $(MKTT)
 	@echo "== $(OUT)/ttsystem ready, tt-mesh-ui $(VERSION) ($(OUT)/ttn = the UI alone, to run it from an official ttsystem)"
 
 # release archive: ttsystem + ttn + readme, changelog and licences, for GitHub releases
-DOCS     := README.md README.fr.md CHANGELOG.md CHANGELOG.fr.md LICENSE THIRD_PARTY.md THIRD_PARTY.fr.md
+DOCS     := README.md README.fr.md CHANGELOG.md CHANGELOG.fr.md LICENSE THIRD_PARTY.md THIRD_PARTY.fr.md CLAUDE.md
 release: $(OUT)/ttsystem
 	rm -rf $(OUT)/tt-mesh-ui-$(VERSION) && mkdir -p $(OUT)/tt-mesh-ui-$(VERSION)
-	cp $(OUT)/ttsystem $(OUT)/ttn $(DOCS) $(OUT)/tt-mesh-ui-$(VERSION)/
+	cp -r $(OUT)/ttsystem $(OUT)/ttn $(DOCS) docs $(OUT)/tt-mesh-ui-$(VERSION)/
 	if [ -f $(OUT)/tuxracer.dat ]; then cp $(OUT)/tuxracer.dat $(OUT)/tt-mesh-ui-$(VERSION)/; fi
 	if [ -f $(OUT)/stories.dat ]; then cp $(OUT)/stories.dat $(OUT)/tt-mesh-ui-$(VERSION)/; fi
 	cd $(OUT) && zip -qr tt-mesh-ui-$(VERSION).zip tt-mesh-ui-$(VERSION) && sha256sum ttsystem tt-mesh-ui-$(VERSION).zip > SHA256SUMS

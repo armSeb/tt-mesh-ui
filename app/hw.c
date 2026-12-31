@@ -129,10 +129,12 @@ int hw_lightsensor(void)
 int hw_battery(battery_t *b)
 {
     uint8_t st[8];
+    extern int sim_mode;
     memset(b, 0, sizeof(*b));
-    if(bat_fd < 0) return -1;
+    if(bat_fd < 0 && !sim_mode) return -1;
     memset(st, 0, sizeof(st));
-    if(tt_ioctl(bat_fd, bat_ioctl, (long)st) < 0) {
+    if(sim_mode) { st[0] = 3921 & 0xFF; st[1] = 3921 >> 8; }      /* simulator: on battery, 3.92 V */
+    else if(tt_ioctl(bat_fd, bat_ioctl, (long)st) < 0) {
         bat_ioctl = bat_ioctl == IOR_BATTERY_STATUS_8 ? IOR_BATTERY_STATUS_6 : IOR_BATTERY_STATUS_8;
         if(tt_ioctl(bat_fd, bat_ioctl, (long)st) < 0) return -1;
     }

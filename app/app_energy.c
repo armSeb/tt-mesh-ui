@@ -185,4 +185,21 @@ static void energy_tick(void)
                           audio && audio->state == AUD_PLAYING ? " · audio" : "");
 }
 
+/* simulator: an hour of history, charging then on battery */
+void energy_sim(void)
+{
+    nhist = NHIST; hhead = 0;
+    for(int i = 0; i < NHIST; i++) {
+        sample_t *s = &hist[i];
+        int c = i < 70, k = i - 70, noise = i * 7 % 5 - 2;
+        s->charge = c ? 2 : 0;
+        s->mv = (c ? 3790 + i * 3 : 3972 - k) + noise;
+        s->ma = c ? 470 - i * 2 + noise : -1;
+        s->pct = c ? 40 + i * 4 / 7 : 80 - k / 10;
+        s->t = lv_tick_get() - (uint32_t)(NHIST - 1 - i) * 30000;
+    }
+    energy_show();
+    energy_tick();
+}
+
 const app_t app_energy = { LV_SYMBOL_CHARGE, "Énergie", "Energy", 0xbf8700, energy_build, energy_tick, energy_show };

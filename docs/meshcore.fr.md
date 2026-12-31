@@ -2,20 +2,34 @@
 
 # Radio MeshCore
 
-L'appli MeshCore de tt-mesh-ui parle à une radio **compagnon** [MeshCore](https://github.com/meshcore-dev/MeshCore)
-branchée sur l'UART0 du TomTom (`/dev/ttySAC0`, 115200 8N1, 3,3 V), avec le même protocole que l'appli
-du téléphone (trames `<` + longueur 16 bits LE + données vers la radio, `>` dans l'autre sens).
+Cette page explique comment fabriquer la **radio compagnon** [MeshCore](https://github.com/meshcore-dev/MeshCore) et la
+brancher dans le TomTom. Pour envoyer des messages une fois qu'elle marche : [Messages MeshCore](messaging.fr.md).
 
-Montage testé : **Pro Micro nRF52840** (clone nice!nano) + module **SX1262** (HT-RA62), firmware
-compagnon MeshCore v1.19.0 avec le patch `meshcore/0001-*.patch`, qui ajoute un vrai UART matériel
-au compagnon série (l'officiel ne parle que sur l'USB), et `0002-*.patch`, qui permet au TomTom
-d'allumer et d'éteindre le Bluetooth de la radio (`get ble`, `set ble on|off` dans la CLI).
+<p align="center">
+  <img src="images/fr/mesh-radio.png" width="49%" alt="Onglet Radio, radio connectée">
+  <img src="images/fr/mesh-repeaters.png" width="49%" alt="Relais à portée">
+</p>
+
+## Ce qu'il faut
+
+| Pièce | Montage testé |
+|---|---|
+| TomTom | XL IQ Routes (liaison validée dans les deux sens) ; sur le ONE, il manque encore la pastille RX |
+| Microcontrôleur | Pro Micro nRF52840 (clone nice!nano) |
+| Radio | module SX1262 (HT-RA62) et son antenne, **branchée avant d'émettre** |
+| Firmware | compagnon MeshCore v1.19.0 avec les deux patchs de `meshcore/` |
+
+Les étapes : préparer le firmware, le flasher, câbler le SX1262, puis relier trois fils au TomTom (TX, RX, masse).
 
 ## Firmware
 
     git clone https://github.com/meshcore-dev/MeshCore && cd MeshCore
     git checkout 0ec9083 && git am ../tt-mesh-ui/meshcore/0*.patch
     pio run -e ProMicro_companion_radio_serial -t create_uf2
+
+Les deux patchs, dans `meshcore/` : `0001-*.patch` ajoute un vrai UART matériel au compagnon série (l'officiel ne parle
+que sur l'USB) ; `0002-*.patch` permet au TomTom d'allumer et d'éteindre le Bluetooth de la radio (`get ble`,
+`set ble on|off` dans la CLI).
 
 Deux variantes :
 
@@ -48,7 +62,20 @@ SX1262 (variante `promicro` de MeshCore) :
 
 DIO2 = commutateur RF, TCXO 1,8 V sur DIO3, alimentation 3,3 V.
 
-## Côté TomTom
+## Vérifier
+
+Sur le TomTom, ouvrir MeshCore : le point de l'onglet **Radio** passe au vert et la page affiche le nom, la fréquence et la
+batterie de la radio. Sinon :
+
+- « Radio MeshCore non détectée » : TX et RX sont-ils croisés ? La masse est-elle commune ? Le firmware a-t-il le patch
+  `0001` ?
+- La radio est ouverte quelques secondes après le démarrage : attendre une demi-minute avant de conclure.
+- Régler la fréquence, le nom et les canaux privés avec l'appli du téléphone (variante BLE), puis la déconnecter.
+
+## Protocole et comportement
+
+La liaison est l'UART0 du TomTom (`/dev/ttySAC0`, 115200 8N1, 3,3 V), avec le même protocole que l'appli du téléphone :
+trames `<` + longueur 16 bits LE + données vers la radio, `>` dans l'autre sens.
 
 - La radio est ouverte une fois la carte SD montée (ou après 25 s sans carte), pour relire
   l'historique `tt-mesh-ui/meshcore/messages.txt`.

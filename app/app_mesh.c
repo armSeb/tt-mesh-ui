@@ -2494,10 +2494,10 @@ void mesh_sim(int view)
     if(view >= 19) {
         mc_conv_t c = { 0, 0, { 0 } };
         open_chat(&c);
-        if(view == 20) { lv_textarea_set_text(ch_ta, "On se retrouve à 18 h"); kb_show(1); }
-        if(view == 22) { lv_textarea_set_text(ch_ta, "Allez les Bleus 🇫🇷🎉👏"); kb_show(1); kb_emo_page = 5; lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[5], kb_ctrl_emoji); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_USER_1); }
+        if(view == 20) { lv_textarea_set_text(ch_ta, TR("On se retrouve à 18 h", "See you at 6 pm")); kb_show(1); }
+        if(view == 22) { lv_textarea_set_text(ch_ta, TR("Allez les Bleus 🇫🇷🎉👏", "Come on England 🇬🇧🎉👏")); kb_show(1); kb_emo_page = 5; lv_keyboard_set_map(ch_kb, LV_KEYBOARD_MODE_USER_1, kb_emo_pages[5], kb_ctrl_emoji); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_USER_1); }
         if(view == 27) {                               /* long press on e: the accents */
-            lv_textarea_set_text(ch_ta, "On se retrouve à la fête");
+            lv_textarea_set_text(ch_ta, TR("On se retrouve à la fête", "See you at the caf"));
             kb_show(1);
             strcpy(kb_last, "e");
             lv_point_t p = { SCR_W * 25 / 100, lv_obj_get_y(ch_kb) + 30 };
@@ -2505,6 +2505,6 @@ void mesh_sim(int view)
             kp_select(1);
         }
         if(view == 29) { kb_show(1); qk_open(ch_ta); }
-        if(view == 28) { lv_textarea_set_text(ch_ta, "Rendez-vous à 18 h"); kb_show(1); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_SPECIAL); }
+        if(view == 28) { lv_textarea_set_text(ch_ta, TR("Rendez-vous à 18 h", "Meet at 6 pm")); kb_show(1); lv_keyboard_set_mode(ch_kb, LV_KEYBOARD_MODE_SPECIAL); }
     }
 }

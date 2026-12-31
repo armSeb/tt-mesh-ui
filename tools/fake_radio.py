@@ -12,7 +12,8 @@ the TomTom slept): the app must fetch them by itself. --run S sets the run time.
 With --ahead, the radio's clock is 260 s ahead and refuses the TomTom's time.
 Answers the CLI ("get ble", "set ble on|off", patch 0002), logins, status and telemetry
 requests (the sensor wants the password "jardin").
-With --map LAT,LON, 40 more nodes with positions around that point (map views 51-56).
+With --map LAT,LON, 40 more nodes with positions around that point (map views 51-56),
+named in English with --en.
 """
 import hashlib, hmac, os, struct, sys, time, select, tty
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -45,8 +46,11 @@ if '--map' in sys.argv:
     import random
     rnd = random.Random(4)
     la, lo = (float(v) for v in sys.argv[sys.argv.index('--map') + 1].split(','))
-    CONTACTS = [(0x10, 2, 0, 'Relais du Mont', NOW - 600, int(la * 1e6), int(lo * 1e6))]
+    en = '--en' in sys.argv
+    CONTACTS = [(0x10, 2, 0, 'Hilltop repeater' if en else 'Relais du Mont', NOW - 600, int(la * 1e6), int(lo * 1e6))]
     KINDS = [(2, 'Relais'), (2, 'Répéteur solaire'), (1, 'Bob 📡'), (3, 'Salon'), (4, 'Capteur'), (1, 'Alice')]
+    if en:
+        KINDS = [(2, 'Repeater'), (2, 'Solar repeater'), (1, 'Bob 📡'), (3, 'Room'), (4, 'Sensor'), (1, 'Alice')]
     for i in range(40):
         typ, name = KINDS[i % len(KINDS)]
         d = (0, 0) if i in (6, 7, 8) else (rnd.gauss(0.06, 0.07), rnd.gauss(0.02, 0.05))   # three at one place
